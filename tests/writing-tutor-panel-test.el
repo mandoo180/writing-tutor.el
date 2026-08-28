@@ -446,5 +446,33 @@
         (should (cl-every (lambda (c) (eq (writing-tutor-section-status (cdr c)) 'idle))
                           writing-tutor-panel--sections))))))
 
+(ert-deftest writing-tutor-panel--overlay/현재-항목이-겹친-것-위에-온다 ()
+  ;; 인용은 겹친다.  우선순위가 없으면 어느 쪽이 보일지 정해져 있지 않고,
+  ;; 실측에서 12개 중 5개가 가려졌다 -- "눌렀는데 하이라이트가 안 된다".
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다. 나는 오래 기다렸다.")
+    ;; 좁은 것을 먼저(겹침 없이 나중에 만든 쪽이 이기는 경우)
+    (writing-tutor-panel--overlay 4 8 nil)
+    (writing-tutor-panel--overlay 1 20 t)
+    (should (eq (get-char-property 5 'face) 'writing-tutor-highlight-current))
+    (should (eq (get-char-property 15 'face) 'writing-tutor-highlight-current))))
+
+(ert-deftest writing-tutor-panel--overlay/만든-차례가-달라도-같다 ()
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다. 나는 오래 기다렸다.")
+    ;; 현재를 먼저, 다른 것을 나중에
+    (writing-tutor-panel--overlay 1 20 t)
+    (writing-tutor-panel--overlay 4 8 nil)
+    (should (eq (get-char-property 5 'face) 'writing-tutor-highlight-current))))
+
+(ert-deftest writing-tutor-panel--overlay/똑같은-구간이-겹쳐도-현재가-이긴다 ()
+  ;; 세 모드가 같은 문장을 짚으면 구간이 완전히 포개진다.
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다.")
+    (writing-tutor-panel--overlay 1 8 nil)
+    (writing-tutor-panel--overlay 1 8 t)
+    (writing-tutor-panel--overlay 1 8 nil)
+    (should (eq (get-char-property 3 'face) 'writing-tutor-highlight-current))))
+
 (provide 'writing-tutor-panel-test)
 ;;; writing-tutor-panel-test.el ends here

@@ -124,13 +124,19 @@ WRITING_TUTOR_API_KEY 순으로 찾는다."
 ;;;; 얼굴
 
 (defface writing-tutor-highlight
-  '((t :inherit highlight :extend nil))
-  "본문에서 인용된 구간."
+  '((t :inherit lazy-highlight :extend nil))
+  "본문에서 인용된 구간.
+
+`lazy-highlight' 를 물려받는 것은 의미가 같기 때문이다: isearch 에서 그것은
+\"찾긴 했지만 지금 보고 있는 것은 아닌\" 자리다.  모든 테마가 이 얼굴을
+`isearch' 와 구별되게 칠한다 -- isearch 가 그 구별에 기대고 있어서다."
   :group 'writing-tutor)
 
 (defface writing-tutor-highlight-current
   '((t :inherit isearch :extend nil))
-  "본문에서 지금 고른 항목의 인용 구간."
+  "본문에서 지금 고른 항목의 인용 구간.
+
+`isearch' 를 물려받는다 -- 그것이 \"지금 보고 있는 자리\" 의 표준 얼굴이다."
   :group 'writing-tutor)
 
 (defface writing-tutor-heading

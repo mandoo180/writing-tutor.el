@@ -151,12 +151,23 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
       (dolist (o (overlays-in (point-min) (point-max)))
         (when (overlay-get o 'writing-tutor) (delete-overlay o))))))
 
+(defconst writing-tutor-panel--priority 100
+  "인용 강조의 우선순위.  지금 고른 항목은 이보다 위다.
+
+**우선순위가 없으면 지금 고른 항목의 강조가 다른 항목 밑에 깔린다.**  인용은
+겹친다 -- 세 모드가 같은 문장을 짚거나, 버리기가 짚은 두 낱말이 지적이 짚은
+문장 안에 들어 있는 식이다.  겹친 자리에서 우선순위가 같으면 어느 쪽이 보일지는
+정해져 있지 않고, 실측에서 12개 중 5개가 가려졌다 -- 사람에게는 \"눌렀는데
+하이라이트가 안 된다\" 로 보인다.")
+
 (defun writing-tutor-panel--overlay (beg end current)
   "BEG 와 END 사이에 강조 overlay 를 만든다.  CURRENT 면 더 진하게."
   (let ((o (make-overlay beg end nil t nil)))
     (overlay-put o 'writing-tutor t)
     (overlay-put o 'face (if current 'writing-tutor-highlight-current
                            'writing-tutor-highlight))
+    (overlay-put o 'priority (if current (1+ writing-tutor-panel--priority)
+                               writing-tutor-panel--priority))
     ;; 그 구간이 지워지면 overlay 도 사라진다 -- 사람이 고친 자리를 붙들지 않는다.
     (overlay-put o 'evaporate t)
     o))
