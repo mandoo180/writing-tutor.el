@@ -259,6 +259,17 @@ Authorization: Bearer <key>
 - `writing-tutor-max-tokens` = 1500
 - `writing-tutor-timeout` = 90 (초)
 
+**연결을 재사용하지 않는다**(데몬 실사용에서 발견). url.el은 keep-alive 연결을
+풀에 모아 두고 다음 요청에 다시 쓴다. 서버가 그 사이에 조용히 닫았으면 요청은
+죽은 소켓으로 들어가고 응답이 영영 오지 않는다 — 사람은 90초를 기다린 뒤
+타임아웃만 본다. **오래 떠 있는 데몬에서만** 생기는 실패라(매번 새로 뜨는
+`--batch`에서는 풀이 빌 새가 없다) 눈에 잘 띄지도 않는다.
+`url-http-attempt-keepalives`를 nil로 묶는다. 값은 TLS 악수 한 번(실측 0.5~0.8초)
+이고, 호출 자체가 4~20초 걸리므로 묻힌다(4회 동시 호출 실측: 전체 7.4초).
+
+타임아웃과 연결 실패는 `*writing-tutor-log*`에 남긴다 — 남겨 두지 않으면 다음에
+또 멈췄을 때 진단할 것이 아무것도 없다.
+
 **요청 본문은 unibyte UTF-8이어야 한다**(구현 중 발견). url.el은 헤더와 본문을
 `concat`한 뒤 `(= (string-bytes REQ) (length REQ))`를 검사하고 어긋나면
 `Multibyte text in HTTP request`로 죽는다(Bug#23750). 두 곳에서 걸린다.

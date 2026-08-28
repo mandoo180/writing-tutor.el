@@ -159,5 +159,26 @@
                          (writing-tutor-api-error-message
                           '(writing-tutor-call-failed "429" "쿼터")))))
 
+(ert-deftest writing-tutor-api-chat/연결을-재사용하지-않는다 ()
+  ;; 풀에 남은 연결을 서버가 이미 닫았으면 요청이 죽은 소켓으로 들어가고
+  ;; 응답이 영영 오지 않는다.  오래 떠 있는 데몬에서만 생기는 실패다.
+  (let ((seen 'unset)
+        (writing-tutor-api-key "sk-x"))
+    (cl-letf (((symbol-function 'url-retrieve)
+               (lambda (&rest _) (setq seen url-http-attempt-keepalives) nil))
+              ;; 타이머를 실제로 걸지 않는다 -- 테스트가 끝난 뒤에 남는다.
+              ((symbol-function 'run-at-time) (lambda (&rest _) nil)))
+      (writing-tutor-api-chat '() '(:type "object") #'ignore))
+    (should (null seen))))
+
+(ert-deftest writing-tutor-api-on-timeout/로그를-남긴다 ()
+  ;; 남겨 두지 않으면 다음에 또 멈췄을 때 진단할 것이 아무것도 없다.
+  (when (get-buffer "*writing-tutor-log*") (kill-buffer "*writing-tutor-log*"))
+  (let ((buf (generate-new-buffer " *wt-test3*")))
+    (writing-tutor-api-on-timeout #'ignore buf 90)
+    (with-current-buffer "*writing-tutor-log*"
+      (should (string-search "타임아웃 90초" (buffer-string)))
+      (kill-buffer))))
+
 (provide 'writing-tutor-api-test)
 ;;; writing-tutor-api-test.el ends here

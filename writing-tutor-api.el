@@ -167,6 +167,8 @@ raw-byte 문자로 바뀌어 이 검사에 걸린다.
 url.el 이 `\"deleted\"' 연결 오류로 콜백을 먼저 불러 버린다.  FINISH 는 한 번만
 통하므로 정작 준비해 둔 타임아웃 문장은 버려지고, 사람 화면에는
 `peculiar error: \"deleted\", :host, …' 같은 알아볼 수 없는 말이 남는다."
+  ;; 남겨 두지 않으면 다음에 또 멈췄을 때 진단할 것이 아무것도 없다.
+  (writing-tutor-api-log "타임아웃 %d초 · model=%s" seconds writing-tutor-model)
   (funcall finish nil
            (list 'writing-tutor-call-failed
                  (format "%d초 안에 응답이 오지 않았습니다" seconds)))
@@ -191,6 +193,17 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
               (when timer (cancel-timer timer))
               (funcall callback result err))))
          (url-request-method "POST")
+         ;; 연결을 재사용하지 않는다.
+         ;;
+         ;; url.el 은 keep-alive 연결을 풀에 모아 두고 다음 요청에 다시 쓴다.
+         ;; 서버가 그 사이에 조용히 닫았으면 요청은 죽은 소켓으로 들어가고
+         ;; **응답이 영영 오지 않는다** -- 사람은 90초를 기다린 뒤 타임아웃만
+         ;; 본다.  오래 떠 있는 데몬에서만 생기는 실패라(매번 새로 뜨는
+         ;; --batch 에서는 풀이 빌 새가 없다) 눈에 잘 띄지도 않는다.
+         ;;
+         ;; 값은 TLS 악수 한 번(실측 0.5~0.8초)이다.  이 호출 자체가 4~20초
+         ;; 걸리므로 그 정도는 묻힌다.
+         (url-http-attempt-keepalives nil)
          (url-request-extra-headers (writing-tutor-api-headers (writing-tutor-api-key)))
          (url-request-data (writing-tutor-api-payload messages schema)))
     (setq buf
@@ -203,9 +216,12 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
                        ;; url.el 의 연결 오류는 개발자용 문구다
                        ;; (peculiar error: "deleted", :host, …).  무슨 일인지는
                        ;; 사람 말로 앞에 붙이고, 원문은 진단을 위해 남긴다.
-                       (signal 'writing-tutor-call-failed
-                               (list (format "연결하지 못했습니다 -- %s"
-                                             (error-message-string http-error))))
+                       (progn
+                         (writing-tutor-api-log "연결 실패 · %s"
+                                                (error-message-string http-error))
+                         (signal 'writing-tutor-call-failed
+                                 (list (format "연결하지 못했습니다 -- %s"
+                                               (error-message-string http-error)))))
                      (let* ((code (or (bound-and-true-p url-http-response-status) 0))
                             (start (if (bound-and-true-p url-http-end-of-headers)
                                        (min (1+ url-http-end-of-headers) (point-max))
