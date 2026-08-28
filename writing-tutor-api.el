@@ -1,0 +1,191 @@
+;;; writing-tutor-api.el --- OpenAI-compatible chat call  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Kyeongsoo
+
+;; This file is part of writing-tutor.el.
+
+;;; Commentary:
+
+;; 순수한 부분(키 해석 · 요청 조립 · 응답 해석)과 부수효과(`url-retrieve')를
+;; 갈라 둔다.  규칙은 전부 순수한 쪽에 있으므로 ERT 가 네트워크 없이 검증한다.
+;;
+;; 실패를 네 갈래로 나누는 이유는 사람에게 하는 말이 달라야 하기 때문이지,
+;; 재시도 여부만 갈라서가 아니다.  "AI 가 지적할 게 없다고 했다"와 "호출이
+;; 깨졌다"를 같은 화면으로 보여주면 사람이 자기 글을 잘못 판단한다.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'url)
+(require 'url-http)
+(require 'url-parse)
+(require 'auth-source)
+(require 'writing-tutor-vars)
+
+(define-error 'writing-tutor-error "writing-tutor")
+(define-error 'writing-tutor-not-configured
+  "AI가 설정되지 않았습니다" 'writing-tutor-error)
+(define-error 'writing-tutor-call-failed
+  "AI 호출에 실패했습니다" 'writing-tutor-error)
+;; 다시 불러 볼 값어치가 있는 실패.  둘 다 **간헐적**이라는 것이 공통점이다.
+;; 잘림은 모자란 게 아니라 폭주이고(정상 응답이 466 토큰인데 잘린 회차는 상한을
+;; 다 썼다), 폭주는 다시 부르면 지나간다.
+(define-error 'writing-tutor-retryable
+  "다시 불러 볼 만한 실패" 'writing-tutor-error)
+(define-error 'writing-tutor-truncated
+  "응답이 잘렸습니다" 'writing-tutor-retryable)
+(define-error 'writing-tutor-malformed
+  "AI가 형식을 어겼습니다" 'writing-tutor-retryable)
+
+(defconst writing-tutor-api--log-buffer "*writing-tutor-log*"
+  "깨진 응답의 원문이 쌓이는 버퍼.")
+
+(defun writing-tutor-api-log (format &rest args)
+  "FORMAT/ARGS 를 진단용 버퍼에 한 줄 남긴다.
+
+깨진 응답의 **원문 전체**가 여기 남는다.  사람 화면에는 무슨 일이 일어났는지만
+말한다 -- 깨진 JSON 을 글 쓰는 사람 화면에 붙여 놓는 것은 정보가 아니라 소음이고,
+원문 없이는 잘린 건지 모델이 어긴 건지 사후에 알 방법이 없다."
+  (with-current-buffer (get-buffer-create writing-tutor-api--log-buffer)
+    (goto-char (point-max))
+    (insert (format-time-string "[%F %T] ") (apply #'format format args) "\n")))
+
+(defun writing-tutor-api--host ()
+  "`writing-tutor-base-url' 의 호스트."
+  (url-host (url-generic-parse-url writing-tutor-base-url)))
+
+(defun writing-tutor-api--from-auth-source ()
+  "auth-source 에서 키를 찾는다.  없으면 nil."
+  (let* ((host (writing-tutor-api--host))
+         (found (or (car (auth-source-search :host host :user "apikey" :max 1))
+                    (car (auth-source-search :host host :max 1))))
+         (secret (plist-get found :secret)))
+    (cond ((functionp secret) (funcall secret))
+          ((stringp secret) secret))))
+
+(defun writing-tutor-api-key ()
+  "쓸 API 키.  못 찾으면 `writing-tutor-not-configured' 를 던진다."
+  (let ((k (cond ((functionp writing-tutor-api-key)
+                  (funcall writing-tutor-api-key))
+                 ((and (stringp writing-tutor-api-key)
+                       (not (string-empty-p writing-tutor-api-key)))
+                  writing-tutor-api-key)
+                 (t (or (writing-tutor-api--from-auth-source)
+                        (getenv "GEMINI_API_KEY")
+                        (getenv "WRITING_TUTOR_API_KEY"))))))
+    (unless (and (stringp k) (not (string-empty-p k)))
+      (signal 'writing-tutor-not-configured
+              (list (format "%s 의 키를 찾지 못했습니다 -- writing-tutor-api-key 를 설정하거나 GEMINI_API_KEY 를 두세요"
+                            (writing-tutor-api--host)))))
+    k))
+
+(defun writing-tutor-api-payload (messages schema)
+  "MESSAGES 와 SCHEMA 로 요청 본문 JSON 을 만든다."
+  (json-serialize
+   (list :model writing-tutor-model
+         :messages (vconcat messages)
+         :max_tokens writing-tutor-max-tokens
+         :response_format
+         (list :type "json_schema"
+               :json_schema (list :name "notes" :strict t :schema schema)))))
+
+(defun writing-tutor-api-interpret (status body)
+  "STATUS 와 BODY 를 해석한다.  성공이면 plist, 아니면 signal."
+  (unless (and (>= status 200) (< status 300))
+    ;; 응답 본문을 그대로 싣는다 -- 조용히 삼키면 왜 실패했는지 영영 모른다.
+    (signal 'writing-tutor-call-failed
+            (list (format "%d %s" status (truncate-string-to-width body 300)))))
+  (let* ((parsed
+          (condition-case _
+              (json-parse-string body :object-type 'alist :null-object nil)
+            (error
+             (signal 'writing-tutor-call-failed
+                     (list (format "응답이 JSON이 아닙니다 -- %s"
+                                   (truncate-string-to-width body 300)))))))
+         (choice (let ((cs (alist-get 'choices parsed)))
+                   (and (vectorp cs) (> (length cs) 0) (aref cs 0))))
+         (text (alist-get 'content (alist-get 'message choice)))
+         (finish (alist-get 'finish_reason choice)))
+    (unless (stringp text)
+      (signal 'writing-tutor-call-failed (list "응답에 본문이 없습니다")))
+    ;; 잘린 응답은 여기서 끝낸다.  아래로 흘려보내면 JSON 파싱이 던지고, 그러면
+    ;; "형식을 어겼다"로 잘못 분류돼 한 번 더 부르게 된다 -- 같은 길이 제한에
+    ;; 다시 걸릴 뿐이라 시간을 버리고 같은 실패를 반복한다.
+    (when (equal finish "length")
+      (writing-tutor-api-log "잘림 · model=%s chars=%d\n%s"
+                             (alist-get 'model parsed) (length text) text)
+      (signal 'writing-tutor-truncated
+              (list (format "응답이 상한(%d 토큰)에 걸려 잘렸습니다 -- %d자까지 받았습니다"
+                            writing-tutor-max-tokens (length text)))))
+    (list :text text
+          :finish-reason (and (stringp finish) finish)
+          :model (alist-get 'model parsed))))
+
+(defun writing-tutor-api--endpoint ()
+  "호출할 전체 URL."
+  (concat (string-remove-suffix "/" writing-tutor-base-url) "/chat/completions"))
+
+(defun writing-tutor-api-chat (messages schema callback)
+  "MESSAGES 와 SCHEMA 로 비동기 호출하고 CALLBACK 을 정확히 한 번 부른다.
+CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
+  (let* ((started (float-time))
+         (done nil)
+         (timer nil)
+         (buf nil)
+         (finish
+          (lambda (result err)
+            ;; 타임아웃과 응답이 겹칠 수 있다.  콜백이 두 번 불리면 구획 상태가
+            ;; 뒤집힌다 -- 성공을 그린 뒤에 타임아웃 오류가 덮어쓰는 식으로.
+            (unless done
+              (setq done t)
+              (when timer (cancel-timer timer))
+              (funcall callback result err))))
+         (url-request-method "POST")
+         (url-request-extra-headers
+          `(("Content-Type" . "application/json")
+            ("Authorization" . ,(concat "Bearer " (writing-tutor-api-key)))))
+         ;; 한글이 그대로 나가면 Content-Length 가 바이트 수와 어긋난다.
+         (url-request-data (encode-coding-string
+                            (writing-tutor-api-payload messages schema) 'utf-8)))
+    (setq buf
+          (url-retrieve
+           (writing-tutor-api--endpoint)
+           (lambda (status)
+             (let ((http-error (plist-get status :error)))
+               (condition-case err
+                   (if http-error
+                       (signal 'writing-tutor-call-failed
+                               (list (error-message-string http-error)))
+                     (let* ((code (or (bound-and-true-p url-http-response-status) 0))
+                            (start (if (bound-and-true-p url-http-end-of-headers)
+                                       (min (1+ url-http-end-of-headers) (point-max))
+                                     (point-min)))
+                            (body (buffer-substring-no-properties start (point-max)))
+                            (r (writing-tutor-api-interpret
+                                code (decode-coding-string body 'utf-8))))
+                       (funcall finish
+                                (plist-put r :latency-ms
+                                           (round (* 1000 (- (float-time) started))))
+                                nil)))
+                 (writing-tutor-error (funcall finish nil err))
+                 (error (funcall finish nil
+                                 (cons 'writing-tutor-call-failed
+                                       (list (error-message-string err))))))))
+           nil t t))
+    (setq timer
+          (run-at-time
+           writing-tutor-timeout nil
+           (lambda ()
+             (when (buffer-live-p buf)
+               (let ((p (get-buffer-process buf)))
+                 (when p (delete-process p)))
+               (kill-buffer buf))
+             (funcall finish nil
+                      (list 'writing-tutor-call-failed
+                            (format "%d초 안에 응답이 오지 않았습니다"
+                                    writing-tutor-timeout))))))
+    nil))
+
+(provide 'writing-tutor-api)
+;;; writing-tutor-api.el ends here

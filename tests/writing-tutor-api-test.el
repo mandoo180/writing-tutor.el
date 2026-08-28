@@ -1,0 +1,102 @@
+;;; writing-tutor-api-test.el --- Tests for the API layer  -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; 네트워크를 때리지 않는다.  순수한 부분(키 해석 · 요청 조립 · 응답 해석)만
+;; 검사하고, 그 안에 규칙이 전부 들어 있다.
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+(require 'writing-tutor-api)
+
+(defun wt-test--body (content &optional finish)
+  "CONTENT 와 FINISH 로 모델 응답 본문 JSON."
+  (json-serialize
+   (list :choices (vector (list :message (list :content content)
+                                :finish_reason (or finish "stop")))
+         :model "gemini-3.7-flash")))
+
+(ert-deftest writing-tutor-api-key/문자열-설정을-그대로-쓴다 ()
+  (let ((writing-tutor-api-key "sk-직접"))
+    (should (equal (writing-tutor-api-key) "sk-직접"))))
+
+(ert-deftest writing-tutor-api-key/함수-설정을-부른다 ()
+  (let ((writing-tutor-api-key (lambda () "sk-함수")))
+    (should (equal (writing-tutor-api-key) "sk-함수"))))
+
+(ert-deftest writing-tutor-api-key/환경변수로-내려간다 ()
+  (let ((writing-tutor-api-key nil)
+        (process-environment (cons "GEMINI_API_KEY=sk-환경" process-environment)))
+    (cl-letf (((symbol-function 'auth-source-search) (lambda (&rest _) nil)))
+      (should (equal (writing-tutor-api-key) "sk-환경")))))
+
+(ert-deftest writing-tutor-api-key/auth-source-가-환경변수보다-먼저다 ()
+  (let ((writing-tutor-api-key nil)
+        (process-environment (cons "GEMINI_API_KEY=sk-환경" process-environment)))
+    (cl-letf (((symbol-function 'auth-source-search)
+               (lambda (&rest _) (list (list :secret "sk-auth")))))
+      (should (equal (writing-tutor-api-key) "sk-auth")))))
+
+(ert-deftest writing-tutor-api-key/auth-source-의-함수-비밀도-푼다 ()
+  (let ((writing-tutor-api-key nil))
+    (cl-letf (((symbol-function 'auth-source-search)
+               (lambda (&rest _) (list (list :secret (lambda () "sk-lazy"))))))
+      (should (equal (writing-tutor-api-key) "sk-lazy")))))
+
+(ert-deftest writing-tutor-api-key/없으면-설정-오류를-던진다 ()
+  (let ((writing-tutor-api-key nil)
+        (process-environment '()))
+    (cl-letf (((symbol-function 'auth-source-search) (lambda (&rest _) nil)))
+      (should-error (writing-tutor-api-key) :type 'writing-tutor-not-configured))))
+
+(ert-deftest writing-tutor-api-payload/모델과-상한과-스키마를-담는다 ()
+  (let* ((writing-tutor-model "m1") (writing-tutor-max-tokens 123)
+         (json (writing-tutor-api-payload
+                '(((role . "user") (content . "안녕"))) '(:type "object"))))
+    (should (string-search "\"model\":\"m1\"" json))
+    (should (string-search "\"max_tokens\":123" json))
+    (should (string-search "\"json_schema\"" json))
+    (should (string-search "\"strict\":true" json))))
+
+(ert-deftest writing-tutor-api-interpret/정상-응답에서-본문을-꺼낸다 ()
+  (let ((r (writing-tutor-api-interpret 200 (wt-test--body "{\"items\":[]}"))))
+    (should (equal (plist-get r :text) "{\"items\":[]}"))
+    (should (equal (plist-get r :finish-reason) "stop"))))
+
+(ert-deftest writing-tutor-api-interpret/잘림을-여기서-끝낸다 ()
+  ;; 아래로 흘려보내면 JSON 파싱이 던지고 "형식 오류"로 잘못 분류돼
+  ;; 같은 길이 제한에 다시 걸린다.
+  (should-error (writing-tutor-api-interpret 200 (wt-test--body "{\"item" "length"))
+                :type 'writing-tutor-truncated))
+
+(ert-deftest writing-tutor-api-interpret/비-2xx-는-본문을-메시지에-싣는다 ()
+  (let ((err (should-error (writing-tutor-api-interpret 429 "쿼터를 넘었습니다")
+                           :type 'writing-tutor-call-failed)))
+    (should (string-search "429" (format "%s" err)))
+    (should (string-search "쿼터를 넘었습니다" (format "%s" err)))))
+
+(ert-deftest writing-tutor-api-interpret/본문이-없으면-호출-실패다 ()
+  (should-error (writing-tutor-api-interpret 200 (json-serialize '(:choices [])))
+                :type 'writing-tutor-call-failed))
+
+(ert-deftest writing-tutor-api-interpret/JSON-이-아니면-호출-실패다 ()
+  (should-error (writing-tutor-api-interpret 200 "<html>502</html>")
+                :type 'writing-tutor-call-failed))
+
+(ert-deftest writing-tutor-api-error/재시도-가능한-둘은-부모를-공유한다 ()
+  (should (memq 'writing-tutor-retryable (get 'writing-tutor-truncated 'error-conditions)))
+  (should (memq 'writing-tutor-retryable (get 'writing-tutor-malformed 'error-conditions)))
+  (should-not (memq 'writing-tutor-retryable
+                    (get 'writing-tutor-call-failed 'error-conditions))))
+
+(ert-deftest writing-tutor-api-log/원문을-남긴다 ()
+  (let ((buf (get-buffer "*writing-tutor-log*")))
+    (when buf (kill-buffer buf)))
+  (writing-tutor-api-log "깨진 응답 %d자\n%s" 5 "{\"ite")
+  (with-current-buffer (get-buffer "*writing-tutor-log*")
+    (should (string-search "{\"ite" (buffer-string)))
+    (kill-buffer)))
+
+(provide 'writing-tutor-api-test)
+;;; writing-tutor-api-test.el ends here
