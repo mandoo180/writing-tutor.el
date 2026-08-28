@@ -98,5 +98,24 @@
     (should (string-search "{\"ite" (buffer-string)))
     (kill-buffer)))
 
+(ert-deftest writing-tutor-api-headers/키가-multibyte-여도-헤더는-unibyte-다 ()
+  ;; auth-source 는 ~/.authinfo 를 버퍼로 읽어 돌려주므로 순수 ASCII 키도
+  ;; multibyte 플래그를 달고 온다.  그대로 헤더에 넣으면 url.el 이
+  ;; "Multibyte text in HTTP request" 로 죽는다 (Bug#23750).
+  (let* ((key (string-to-multibyte "sk-ascii-key"))
+         (headers (writing-tutor-api-headers key)))
+    (should (multibyte-string-p key))
+    (dolist (h headers)
+      (should-not (multibyte-string-p (cdr h))))
+    (should (equal (cdr (assoc "Authorization" headers)) "Bearer sk-ascii-key"))))
+
+(ert-deftest writing-tutor-api-payload/한글-본문은-unibyte-UTF-8-이다 ()
+  ;; 바이트 길이와 문자 길이가 같아야 url.el 의 검사를 통과한다.
+  (let ((json (writing-tutor-api-payload
+               '(((role . "user") (content . "긴 겨울 끝에 봄이 왔다")))
+               '(:type "object"))))
+    (should-not (multibyte-string-p json))
+    (should (= (length json) (string-bytes json)))))
+
 (provide 'writing-tutor-api-test)
 ;;; writing-tutor-api-test.el ends here

@@ -126,6 +126,22 @@
   "호출할 전체 URL."
   (concat (string-remove-suffix "/" writing-tutor-base-url) "/chat/completions"))
 
+(defun writing-tutor-api-headers (key)
+  "KEY 로 요청 헤더를 만든다.  값은 전부 **unibyte** 다.
+
+url.el 은 헤더와 본문을 `concat' 한 뒤 `(= (string-bytes REQ) (length REQ))' 를
+검사하고, 어긋나면 \"Multibyte text in HTTP request\" 로 죽는다(Bug#23750).
+본문은 `json-serialize' 가 이미 unibyte UTF-8 로 주지만, 헤더 값 하나라도
+multibyte 면 concat 결과가 통째로 multibyte 가 되고 본문의 한글 바이트가
+raw-byte 문자로 바뀌어 이 검사에 걸린다.
+
+그리고 **키는 대개 multibyte 다**: auth-source 도 `~/.authinfo' 를 버퍼로 읽어
+돌려주고, 그 문자열은 내용이 순수 ASCII 여도 multibyte 플래그를 달고 있다.
+그래서 여기서 한 번 눕힌다."
+  (list (cons "Content-Type" "application/json")
+        (cons "Authorization"
+              (encode-coding-string (concat "Bearer " key) 'utf-8))))
+
 (defun writing-tutor-api-chat (messages schema callback)
   "MESSAGES 와 SCHEMA 로 비동기 호출하고 CALLBACK 을 정확히 한 번 부른다.
 CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
@@ -142,10 +158,9 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
               (when timer (cancel-timer timer))
               (funcall callback result err))))
          (url-request-method "POST")
-         (url-request-extra-headers
-          `(("Content-Type" . "application/json")
-            ("Authorization" . ,(concat "Bearer " (writing-tutor-api-key)))))
-         ;; 한글이 그대로 나가면 Content-Length 가 바이트 수와 어긋난다.
+         (url-request-extra-headers (writing-tutor-api-headers (writing-tutor-api-key)))
+         ;; `json-serialize' 는 이미 unibyte UTF-8 을 준다.  한 번 더 눕혀 두는
+         ;; 것은 값이 싸고, 다른 직렬화로 갈아끼울 때 조용히 깨지지 않게 한다.
          (url-request-data (encode-coding-string
                             (writing-tutor-api-payload messages schema) 'utf-8)))
     (setq buf
