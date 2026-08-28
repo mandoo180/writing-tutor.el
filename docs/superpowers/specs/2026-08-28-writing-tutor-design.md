@@ -33,13 +33,24 @@ Emacs에서 글을 쓰는 동안 Gemini에게 첨삭을 받는 패키지. 첨삭
 
 | 파일 | 책임 | 다른 파일에 의존 |
 |---|---|---|
-| `writing-tutor-prompt.el` | 3 모드 정의, system/user 프롬프트, JSON 스키마, `shape-notes`, prompt-hash | 없음 |
-| `writing-tutor-quote.el` | 인용 정규화·검증, 버퍼 안 위치 탐색 | 없음 |
-| `writing-tutor-target.el` | 파일/버퍼/문단/리전 → 대상 구조체 | 없음 |
-| `writing-tutor-api.el` | Gemini 호출(비동기), 에러 분류, 응답 파싱 | 없음 (messages·schema를 인자로 받는다) |
-| `writing-tutor-core.el` | 오케스트레이션: 캐시 조회 → 호출 → 검증 → 절단 → 캐시 기록. 중복 요청 차단 | prompt, quote, api |
-| `writing-tutor-panel.el` | 창 배치, 렌더, 양방향 상호작용, 패널 키맵 | quote, core |
-| `writing-tutor.el` | 진입점: `defgroup`/`defcustom`, autoload 명령, minor mode, 전역 키맵 | 전부 |
+| `writing-tutor-vars.el` | `defgroup`, 모든 `defcustom`, 모든 `defface` | 없음 |
+| `writing-tutor-quote.el` | `writing-tutor-note` 구조체, 인용 정규화·검증, 버퍼 안 위치 탐색 | vars |
+| `writing-tutor-prompt.el` | 3 모드 정의, system/user 프롬프트, JSON 스키마, `shape-notes`, prompt-hash | vars, quote |
+| `writing-tutor-target.el` | 파일/버퍼/문단/리전 → 대상 구조체 | vars |
+| `writing-tutor-api.el` | Gemini 호출(비동기), 키 해석, 에러 분류, 응답 파싱 | vars |
+| `writing-tutor-core.el` | `writing-tutor-section` 구조체, 오케스트레이션: 캐시 조회 → 호출 → 검증 → 절단 → 캐시 기록. 중복 요청 차단 | vars, quote, prompt, target, api |
+| `writing-tutor-panel.el` | 창 배치, 렌더, 양방향 상호작용, 패널 키맵 | vars, quote, prompt, target, core |
+| `writing-tutor.el` | 진입점: autoload 명령, minor mode, 전역 키맵 | 전부 |
+
+**`writing-tutor-vars.el`이 따로 있는 이유**: `defcustom`을 진입점에 모으면
+아래쪽 모듈이 전방 참조를 하게 되고 바이트 컴파일이 경고를 뱉는다. 모듈마다
+흩어 놓으면 `defgroup`이 어디 있어야 하는지가 애매해진다. 설정값만 담은 잎
+노드를 하나 두면 둘 다 사라진다.
+
+**`writing-tutor-note` 구조체가 `quote.el`에 있는 이유**: 이 구조체의 유일한
+불변식이 "인용은 원문에 실재한다"이고, 그것을 지키는 코드가 `quote.el`이다.
+`prompt.el`의 `shape-notes`가 노트를 만들지만, 검증을 통과하기 전까지는 후보일
+뿐이다.
 
 **왜 나누는가.** 이 규칙들은 대부분 순수 함수로 표현할 수 있고, 순수 함수라야
 네트워크 없이 ERT로 검증된다. 참고 레포에서 사고가 났던 지점(인용 검증과 위치
@@ -51,19 +62,13 @@ Emacs에서 글을 쓰는 동안 Gemini에게 첨삭을 받는 패키지. 첨삭
 
 ## 3. 데이터 모형
 
-### 3.1 노트 (`wt-note`)
+### 3.1 노트 (`writing-tutor-quote.el`)
 
 ```elisp
-(cl-defstruct (writing-tutor-note (:constructor writing-tutor-note--create)
-                                  (:copier nil))
+(cl-defstruct (writing-tutor-note (:copier nil))
   quote   ; string. 원문에서 그대로 따온 구절
-  why)    ; string. 한 줄 이유(질문 모드에서는 질문 자체)
-```
-
-`how`(방향)는 지적 모드에만 붙는 **선택 슬롯**으로 추가한다:
-
-```elisp
-  how     ; string 또는 nil. point 모드에서만
+  why     ; string. 한 줄 이유(질문 모드에서는 질문 자체)
+  how)    ; string 또는 nil. point 모드에서만
 ```
 
 ### 3.2 대상 (`wt-target`)
@@ -365,8 +370,10 @@ HTTP 에러 본문은 300자까지 에러 메시지에 그대로 싣는다. 조�
 
 `writing-tutor-panel-mode` — `special-mode` 파생, read-only.
 
-렌더는 순수 함수 `writing-tutor-panel-render (target sections model) → string`이
-맡는다. 창이나 버퍼를 만들지 않으므로 ERT가 문자열을 직접 검사한다.
+렌더는 순수 함수 `writing-tutor-panel-render (title sections locate-fn) → string`이
+맡는다. 창이나 버퍼를 만들지 않는다 — 줄 번호는 주입받은 `locate-fn`
+(`(lambda (QUOTE) → 줄번호 또는 nil)`)이 알려 준다. ERT가 가짜 `locate-fn`을
+넣고 문자열을 직접 검사한다.
 
 렌더 형식:
 
@@ -409,7 +416,7 @@ c 버리기 · p 지적 · a 질문 · A 전부 · g 다시 · TAB 접기 · RET
 ### 9.4 상호작용
 
 **패널 → 본문**: `RET`이 `writing-tutor-quote-locate`로 위치를 찾아
-`writing-tutor-quote` face의 overlay를 씌우고, 그 창을 골라 `goto-char` +
+`writing-tutor-highlight` face의 overlay를 씌우고, 그 창을 골라 `goto-char` +
 `recenter`. 못 찾으면 미니버퍼에 "본문에서 찾지 못했습니다 — 이미 고치셨나요?"
 
 **본문 → 패널**: `writing-tutor-mode`가 `post-command-hook`에 건 함수가, **이
