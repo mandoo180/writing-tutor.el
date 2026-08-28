@@ -234,5 +234,43 @@
       (writing-tutor-core-clear-cache)
       (should-not (writing-tutor-core-cached-p tg 'cut)))))
 
+(ert-deftest writing-tutor-core-request/호출-함수가-동기로-던져도-구획이-된다 ()
+  ;; 키가 없으면 `writing-tutor-api-chat' 은 url-retrieve 에 닿기도 전에
+  ;; signal 한다.  신규 사용자가 가장 먼저 만나는 실패인데, 콜백 안쪽만
+  ;; 감싸면 날 것의 Lisp 오류가 그대로 튄다.
+  (wt-test--with-chat
+      (lambda (_m _s _cb)
+        (setq wt-test--calls (1+ wt-test--calls))
+        (signal 'writing-tutor-not-configured (list "키를 찾지 못했습니다")))
+    (let (got)
+      (writing-tutor-core-request (wt-test--target) 'cut (lambda (s) (setq got s)))
+      (should (eq (writing-tutor-section-status got) 'error))
+      (should (equal (writing-tutor-section-message got) "키를 찾지 못했습니다"))
+      ;; 설정 오류는 다시 불러도 소용없다.
+      (should (= wt-test--calls 1)))))
+
+(ert-deftest writing-tutor-core-request/콜백은-한-번만-온다 ()
+  ;; 동기 signal 과 콜백이 겹치면 구획이 두 번 갈아끼워질 수 있다.
+  (wt-test--with-chat
+      (lambda (_m _s cb)
+        (setq wt-test--calls (1+ wt-test--calls))
+        (funcall cb (list :text (wt-test--reply '()) :model "m") nil)
+        (signal 'writing-tutor-call-failed (list "그 뒤에 터진 것")))
+    (let ((n 0) (last nil))
+      (writing-tutor-core-request (wt-test--target) 'cut
+                                  (lambda (s) (setq n (1+ n)) (setq last s)))
+      (should (= n 1))
+      (should (eq (writing-tutor-section-status last) 'done)))))
+
+(ert-deftest writing-tutor-core-request/동기로-던져도-진행중-표시가-풀린다 ()
+  ;; 안 풀리면 그 모드는 세션이 끝날 때까지 영영 막힌다.
+  (wt-test--with-chat
+      (lambda (_m _s _cb) (signal 'writing-tutor-not-configured (list "키 없음")))
+    (let ((tg (wt-test--target)) (second nil))
+      (writing-tutor-core-request tg 'cut #'ignore)
+      (writing-tutor-core-request tg 'cut (lambda (s) (setq second s)))
+      (should-not (string-search "진행 중"
+                                 (or (writing-tutor-section-message second) ""))))))
+
 (provide 'writing-tutor-core-test)
 ;;; writing-tutor-core-test.el ends here

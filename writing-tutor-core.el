@@ -115,6 +115,34 @@ TEXT 는 **이 구획이 실제로 읽은 본문**이다 -- 모드를 따로 부
     ((role . "user")
      (content . ,(writing-tutor-prompt-user mode (writing-tutor-target-text target))))))
 
+(defun writing-tutor-core--handle-reply
+    (target mode settle attempt retries-left result err)
+  "한 번의 응답 RESULT/ERR 를 구획으로 만들어 SETTLE 에 넘긴다.
+재시도할 값어치가 있고 RETRIES-LEFT 가 남았으면 ATTEMPT 를 다시 부른다.
+TARGET·MODE 는 만들 구획의 재료다."
+  (condition-case e
+      (if err
+          (signal (car err) (cdr err))
+        (funcall settle
+                 (writing-tutor-core--section-from
+                  target mode (plist-get result :text))))
+    (writing-tutor-retryable
+     (if (> retries-left 0)
+         (progn
+           (writing-tutor-api-log "%s -- 한 번 더 부른다 · mode=%s · %s"
+                                  (car e) mode (writing-tutor-api-error-message e))
+           (funcall attempt (1- retries-left)))
+       ;; 두 번째도 실패하면 그대로 둔다.  세 번은 부르지 않는다 -- 그쯤이면
+       ;; 간헐적 문제가 아니라 프롬프트나 스키마가 이 모델에 안 맞는 것이다.
+       (funcall settle (writing-tutor-core--error-section
+                        target (writing-tutor-api-error-message e)))))
+    (writing-tutor-error
+     (funcall settle (writing-tutor-core--error-section
+                      target (writing-tutor-api-error-message e))))
+    (error
+     (funcall settle (writing-tutor-core--error-section
+                      target (error-message-string e))))))
+
 (defun writing-tutor-core-request (target mode callback &optional force)
   "TARGET 의 MODE 첨삭을 구해 CALLBACK 에 완성된 구획을 정확히 한 번 넘긴다.
 FORCE 가 non-nil 이면 캐시를 건너뛴다."
@@ -132,44 +160,42 @@ FORCE 가 non-nil 이면 캐시를 건너뛴다."
       (puthash flight t writing-tutor-core--inflight)
       (let* ((messages (writing-tutor-core--messages target mode))
              (schema (writing-tutor-prompt-schema mode))
+             (settled nil)
              (settle
               (lambda (section)
-                (remhash flight writing-tutor-core--inflight)
-                ;; 실패는 캐시에 남기지 않는다 -- 다시 눌렀을 때 옛 오류가
-                ;; 그대로 나오면 사람은 다시 부른 줄도 모른다.
-                (when (eq (writing-tutor-section-status section) 'done)
-                  (puthash key section writing-tutor-core--cache))
-                (funcall callback section)))
+                ;; 한 번만 통한다.  호출 함수가 콜백을 부른 **뒤에** 던지면
+                ;; 아래 두 겹의 `condition-case' 가 같은 요청을 두 번 넘길 수
+                ;; 있고, 그러면 이미 그린 결과가 오류로 덮인다.
+                (unless settled
+                  (setq settled t)
+                  (remhash flight writing-tutor-core--inflight)
+                  ;; 실패는 캐시에 남기지 않는다 -- 다시 눌렀을 때 옛 오류가
+                  ;; 그대로 나오면 사람은 다시 부른 줄도 모른다.
+                  (when (eq (writing-tutor-section-status section) 'done)
+                    (puthash key section writing-tutor-core--cache))
+                  (funcall callback section))))
              (attempt nil))
         (setq attempt
               (lambda (retries-left)
-                (funcall
-                 writing-tutor-core-chat-function messages schema
-                 (lambda (result err)
-                   (condition-case e
-                       (if err
-                           (signal (car err) (cdr err))
-                         (funcall settle
-                                  (writing-tutor-core--section-from
-                                   target mode (plist-get result :text))))
-                     (writing-tutor-retryable
-                      (if (> retries-left 0)
-                          (progn
-                            (writing-tutor-api-log
-                             "%s -- 한 번 더 부른다 · mode=%s · %s"
-                             (car e) mode (error-message-string e))
-                            (funcall attempt (1- retries-left)))
-                        ;; 두 번째도 실패하면 그대로 둔다.  세 번은 부르지
-                        ;; 않는다 -- 그쯤이면 간헐적 문제가 아니라 프롬프트나
-                        ;; 스키마가 이 모델에 안 맞는 것이다.
-                        (funcall settle (writing-tutor-core--error-section
-                                         target (error-message-string e)))))
-                     (writing-tutor-error
-                      (funcall settle (writing-tutor-core--error-section
-                                       target (error-message-string e))))
-                     (error
-                      (funcall settle (writing-tutor-core--error-section
-                                       target (error-message-string e)))))))))
+                ;; 호출 함수는 **부르기도 전에** 던질 수 있다: 키가 없으면
+                ;; `writing-tutor-api-chat' 이 url-retrieve 에 닿기 전에
+                ;; signal 한다.  콜백 안쪽만 감싸면 그 흔한 실패가 구획이
+                ;; 아니라 날 것의 Lisp 오류로 사용자에게 튄다 -- 진행 중
+                ;; 표시도 안 풀려 그 모드가 세션 내내 막힌다.
+                (condition-case outer
+                    (funcall writing-tutor-core-chat-function messages schema
+                             (lambda (result err)
+                               (writing-tutor-core--handle-reply
+                                target mode settle attempt retries-left
+                                result err)))
+                  (writing-tutor-error
+                   (funcall settle
+                            (writing-tutor-core--error-section
+                             target (writing-tutor-api-error-message outer))))
+                  (error
+                   (funcall settle
+                            (writing-tutor-core--error-section
+                             target (error-message-string outer)))))))
         (funcall attempt 1))))
     nil))
 

@@ -148,6 +148,33 @@ raw-byte 문자로 바뀌어 이 검사에 걸린다.
         (cons "Authorization"
               (encode-coding-string (concat "Bearer " key) 'utf-8))))
 
+(defun writing-tutor-api-error-message (err)
+  "ERR 를 사람에게 보여줄 한 문장으로.  ERR 는 (SYMBOL . DATA) 꼴.
+
+이 패키지가 던지는 오류의 DATA 는 이미 **완성된 문장**이므로 그것만 보여준다.
+`error-message-string' 을 그대로 쓰면 오류 심볼의 설명이 앞에 또 붙어
+`AI 호출에 실패했습니다: \"2초 안에 응답이 오지 않았습니다\"' 가 된다 --
+같은 말을 두 번 하고, 따옴표까지 화면에 남는다."
+  (let ((data (cdr err)))
+    (if (and (consp data) (stringp (car data)) (null (cdr data)))
+        (car data)
+      (error-message-string err))))
+
+(defun writing-tutor-api-on-timeout (finish buf seconds)
+  "시간이 다 됐을 때 FINISH 에 알리고 BUF 를 치운다.  SECONDS 는 기다린 시간.
+
+**알리는 것이 먼저다.**  `delete-process' 는 센티널을 **동기로** 부르고, 그러면
+url.el 이 `\"deleted\"' 연결 오류로 콜백을 먼저 불러 버린다.  FINISH 는 한 번만
+통하므로 정작 준비해 둔 타임아웃 문장은 버려지고, 사람 화면에는
+`peculiar error: \"deleted\", :host, …' 같은 알아볼 수 없는 말이 남는다."
+  (funcall finish nil
+           (list 'writing-tutor-call-failed
+                 (format "%d초 안에 응답이 오지 않았습니다" seconds)))
+  (when (buffer-live-p buf)
+    (let ((p (get-buffer-process buf)))
+      (when p (delete-process p)))
+    (kill-buffer buf)))
+
 (defun writing-tutor-api-chat (messages schema callback)
   "MESSAGES 와 SCHEMA 로 비동기 호출하고 CALLBACK 을 정확히 한 번 부른다.
 CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
@@ -173,8 +200,12 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
              (let ((http-error (plist-get status :error)))
                (condition-case err
                    (if http-error
+                       ;; url.el 의 연결 오류는 개발자용 문구다
+                       ;; (peculiar error: "deleted", :host, …).  무슨 일인지는
+                       ;; 사람 말로 앞에 붙이고, 원문은 진단을 위해 남긴다.
                        (signal 'writing-tutor-call-failed
-                               (list (error-message-string http-error)))
+                               (list (format "연결하지 못했습니다 -- %s"
+                                             (error-message-string http-error))))
                      (let* ((code (or (bound-and-true-p url-http-response-status) 0))
                             (start (if (bound-and-true-p url-http-end-of-headers)
                                        (min (1+ url-http-end-of-headers) (point-max))
@@ -192,17 +223,9 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
                                        (list (error-message-string err))))))))
            nil t t))
     (setq timer
-          (run-at-time
-           writing-tutor-timeout nil
-           (lambda ()
-             (when (buffer-live-p buf)
-               (let ((p (get-buffer-process buf)))
-                 (when p (delete-process p)))
-               (kill-buffer buf))
-             (funcall finish nil
-                      (list 'writing-tutor-call-failed
-                            (format "%d초 안에 응답이 오지 않았습니다"
-                                    writing-tutor-timeout))))))
+          (run-at-time writing-tutor-timeout nil
+                       #'writing-tutor-api-on-timeout
+                       finish buf writing-tutor-timeout))
     nil))
 
 (provide 'writing-tutor-api)

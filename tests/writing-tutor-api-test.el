@@ -117,5 +117,47 @@
     (should-not (multibyte-string-p json))
     (should (= (length json) (string-bytes json)))))
 
+(ert-deftest writing-tutor-api-on-timeout/치우기-전에-먼저-알린다 ()
+  ;; `delete-process' 는 센티널을 동기로 부르고, url.el 은 그것을 "deleted"
+  ;; 연결 오류로 콜백에 흘린다.  먼저 치우면 그 오류가 타임아웃 문장을 밀어내고
+  ;; 사람은 peculiar error 만 보게 된다.
+  (let* ((buf (generate-new-buffer " *wt-test*"))
+         (alive-when-told nil)
+         (told nil)
+         (finish (lambda (_result err)
+                   (setq alive-when-told (buffer-live-p buf))
+                   (setq told err))))
+    (unwind-protect
+        (progn
+          (writing-tutor-api-on-timeout finish buf 90)
+          (should alive-when-told)
+          (should-not (buffer-live-p buf))
+          (should (eq (car told) 'writing-tutor-call-failed))
+          (should (string-search "90초 안에" (cadr told))))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(ert-deftest writing-tutor-api-on-timeout/이미-죽은-버퍼여도-알린다 ()
+  (let ((buf (generate-new-buffer " *wt-test2*")) (told nil))
+    (kill-buffer buf)
+    (writing-tutor-api-on-timeout (lambda (_r e) (setq told e)) buf 5)
+    (should (string-search "5초 안에" (cadr told)))))
+
+(ert-deftest writing-tutor-api-error-message/완성된-문장은-그대로-보여준다 ()
+  ;; 앞에 오류 심볼의 설명을 또 붙이면 같은 말을 두 번 하고 따옴표가 남는다.
+  (should (equal (writing-tutor-api-error-message
+                  '(writing-tutor-call-failed "90초 안에 응답이 오지 않았습니다"))
+                 "90초 안에 응답이 오지 않았습니다"))
+  (should (equal (writing-tutor-api-error-message
+                  '(writing-tutor-malformed "AI가 JSON이 아닌 응답을 보냈습니다"))
+                 "AI가 JSON이 아닌 응답을 보냈습니다")))
+
+(ert-deftest writing-tutor-api-error-message/모양이-다르면-기본-표현으로 ()
+  ;; 데이터가 문장 하나가 아니면 Emacs 의 기본 표현에 맡긴다.
+  (should (equal (writing-tutor-api-error-message '(wrong-type-argument stringp 5))
+                 "Wrong type argument: stringp, 5"))
+  (should (string-search "429"
+                         (writing-tutor-api-error-message
+                          '(writing-tutor-call-failed "429" "쿼터")))))
+
 (provide 'writing-tutor-api-test)
 ;;; writing-tutor-api-test.el ends here
