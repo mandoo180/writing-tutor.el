@@ -73,6 +73,21 @@ WRITING_TUTOR_API_KEY 순으로 찾는다."
   :type 'integer
   :group 'writing-tutor)
 
+(defcustom writing-tutor-suggest nil
+  "지적에 고쳐 쓴 문장(대안)까지 받을 것인가.
+
+기본이 꺼짐인 것은 이 패키지의 근본 때문이다 -- 모델이 고쳐 쓴 문장을 보여주는
+순간 그 문장이 정답이 되고 글이 모델의 것이 된다.  그래도 사람이 원할 때 열 수
+있게 둔다.
+
+켜져 있어도 **지적 모드에만** 붙는다.  지우는 데 대안은 없고, 질문은 질문이다.
+이 구분은 캐시 때문이기도 하다: 세 모드가 전부 이 설정을 타면 토글 한 번이
+캐시 셋을 다 버린다.
+
+**본문에 넣어 주는 기능은 없다.**  보여줄 뿐이다."
+  :type 'boolean
+  :group 'writing-tutor)
+
 (defcustom writing-tutor-min-chars 100
   "첨삭을 걸 수 있는 최소 글자 수(공백 제외).
 
@@ -149,6 +164,13 @@ paleturquoise4, `isearch' 는 #00C1C5 로 둘 다 청록이라 구별이 흐렸�
 (defface writing-tutor-quote-face
   '((t :inherit font-lock-string-face))
   "첨삭 창에 인용된 구절."
+  :group 'writing-tutor)
+
+(defface writing-tutor-rewrite
+  '((t :inherit font-lock-doc-face))
+  "첨삭 창에 보이는 고쳐 쓴 문장(대안).
+
+지적·방향과 다른 얼굴을 쓴다 -- 그것이 덤이라는 것이 눈에 보여야 한다."
   :group 'writing-tutor)
 
 (defface writing-tutor-missing

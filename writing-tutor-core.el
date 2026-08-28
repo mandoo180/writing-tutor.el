@@ -27,11 +27,13 @@
   "한 모드의 결과.
 STATUS 는 idle/loading/error/done.  MESSAGE 는 error 일 때 사람이 읽을 문장,
 NOTES 는 done 일 때의 노트, DROPPED 는 인용 검증에서 버린 개수.
+SUGGEST 는 **이 결과를 받을 때의 대안 설정**이다 -- 그 뒤에 사람이 토글하면
+화면이 그 사실을 말해 줄 수 있어야 한다.
 
 TEXT 는 **이 구획이 실제로 읽은 본문**이다 -- 모드를 따로 부를 수 있으므로
 구획마다 기준 본문이 다를 수 있고, 공유하면 줄 번호가 자기가 읽지 않은 본문
 기준이 된다."
-  (status 'idle) message notes (dropped 0) text)
+  (status 'idle) message notes (dropped 0) text suggest)
 
 (defvar writing-tutor-core-chat-function #'writing-tutor-api-chat
   "실제 호출을 하는 함수.  (MESSAGES SCHEMA CALLBACK) 을 받는다.
@@ -91,18 +93,27 @@ TEXT 는 **이 구획이 실제로 읽은 본문**이다 -- 모드를 따로 부
          (shaped (writing-tutor-prompt-shape-notes raw mode))
          ;; 검증이 절단보다 먼저다 -- 순서가 뒤집히면 환각이 진짜 지적을 밀어낸다.
          (verified (writing-tutor-quote-verify
-                    (car shaped) (writing-tutor-target-text target)))
+                    (plist-get shaped :notes) (writing-tutor-target-text target)))
          (kept (car verified))
-         (extra (max 0 (- (length kept) writing-tutor-max-notes))))
+         (extra (max 0 (- (length kept) writing-tutor-max-notes)))
+         (oversized (plist-get shaped :oversized)))
     (when (> extra 0)
       ;; 자른 것은 환각이 아니므로 `dropped' 에 세지 않는다 -- 화면의
       ;; "N개는 원문에서 확인되지 않아 버렸습니다"가 거짓이 된다.
       (writing-tutor-api-log "상한 초과 %d개를 잘랐다 · mode=%s" extra mode))
+    (when (> oversized 0)
+      ;; 대안을 떼어낸 것도 항목을 버린 게 아니라 덤 하나를 뗀 것이라 `dropped'
+      ;; 에 세지 않는다.  대신 로그에 남긴다 -- 조용히 사라지면 모델이 망가진
+      ;; 것을 아무도 모른다.
+      (writing-tutor-api-log
+       "쓸 수 없는 대안 %d개를 뗐다 (인용보다 지나치게 길거나 같음) · mode=%s"
+       oversized mode))
     (make-writing-tutor-section
      :status 'done
      :notes (seq-take kept writing-tutor-max-notes)
-     :dropped (+ (cdr verified) (max 0 (cdr shaped)))
-     :text (writing-tutor-target-text target))))
+     :dropped (+ (cdr verified) (max 0 (plist-get shaped :malformed)))
+     :text (writing-tutor-target-text target)
+     :suggest (writing-tutor-prompt-effective-suggest mode))))
 
 (defun writing-tutor-core--error-section (target message)
   "TARGET 에 대한 MESSAGE 오류 구획."
@@ -111,7 +122,7 @@ TEXT 는 **이 구획이 실제로 읽은 본문**이다 -- 모드를 따로 부
 
 (defun writing-tutor-core--messages (target mode)
   "TARGET·MODE 의 대화 메시지."
-  `(((role . "system") (content . ,(writing-tutor-prompt-system)))
+  `(((role . "system") (content . ,(writing-tutor-prompt-system mode)))
     ((role . "user")
      (content . ,(writing-tutor-prompt-user mode (writing-tutor-target-text target))))))
 

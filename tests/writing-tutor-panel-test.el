@@ -474,5 +474,80 @@
     (writing-tutor-panel--overlay 1 8 nil)
     (should (eq (get-char-property 3 'face) 'writing-tutor-highlight-current))))
 
+;;;; 대안 (rewrite)
+
+(ert-deftest writing-tutor-panel-render/대안은-지적과-방향-뒤에-온다 ()
+  ;; 순서를 뒤집으면 사람이 대안부터 읽고 그대로 쓴다.
+  (let* ((note (make-writing-tutor-note :excerpt "가" :why "군말입니다"
+                                        :how "덜어내세요" :rewrite "고친 문장"))
+         (s (writing-tutor-panel-render
+             "글.md" (list (cons 'point (wt-test--sec 'done :notes (list note))))
+             (lambda (_) 3))))
+    (should (< (string-search "군말입니다" s) (string-search "덜어내세요" s)))
+    (should (< (string-search "덜어내세요" s) (string-search "고친 문장" s)))))
+
+(ert-deftest writing-tutor-panel-render/대안이-없으면-줄이-없다 ()
+  (let ((s (writing-tutor-panel-render
+            "글.md"
+            (list (cons 'point (wt-test--sec 'done
+                                             :notes (list (wt-test--note* "가" "나")))))
+            (lambda (_) 3))))
+    (should-not (string-search "≫" s))))
+
+(ert-deftest writing-tutor-panel-render/대안은-다른-얼굴로-그린다 ()
+  ;; 덤이라는 것이 눈에 보여야 한다.
+  (let* ((note (make-writing-tutor-note :excerpt "가" :why "나" :rewrite "고친 문장"))
+         (s (writing-tutor-panel-render
+             "글.md" (list (cons 'point (wt-test--sec 'done :notes (list note))))
+             (lambda (_) 3)))
+         (pos (string-search "고친 문장" s)))
+    (should (eq (get-text-property pos 'face s) 'writing-tutor-rewrite))))
+
+(ert-deftest writing-tutor-panel-render/머리에-대안-설정을-보여준다 ()
+  (let ((off (let ((writing-tutor-suggest nil))
+               (writing-tutor-panel-render "글.md" nil (lambda (_) nil))))
+        (on (let ((writing-tutor-suggest t))
+              (writing-tutor-panel-render "글.md" nil (lambda (_) nil)))))
+    (should (string-search "대안 끔" off))
+    (should (string-search "대안 켬" on))
+    (should (string-search "s 대안" on))))
+
+(ert-deftest writing-tutor-panel-render/설정이-바뀐-결과는-그렇다고-말한다 ()
+  ;; 토글해 놓고 옛 결과를 보면서 "왜 대안이 안 나오지" 하게 두지 않는다.
+  (let* ((writing-tutor-suggest t)
+         (stale (wt-test--sec 'done :notes (list (wt-test--note* "가" "나"))
+                              :suggest nil))
+         (s (writing-tutor-panel-render
+             "글.md" (list (cons 'point stale)) (lambda (_) 3))))
+    (should (string-search "대안 없이 받았습니다" s))))
+
+(ert-deftest writing-tutor-panel-render/설정이-같으면-군말이-없다 ()
+  (let* ((writing-tutor-suggest t)
+         (fresh (wt-test--sec 'done :notes (list (wt-test--note* "가" "나"))
+                              :suggest t))
+         (s (writing-tutor-panel-render
+             "글.md" (list (cons 'point fresh)) (lambda (_) 3))))
+    (should-not (string-search "대안 없이 받았습니다" s))))
+
+(ert-deftest writing-tutor-panel-render/버리기는-설정이-달라도-군말이-없다 ()
+  ;; 버리기에는 대안이 나올 수도 없다.
+  (let* ((writing-tutor-suggest t)
+         (sec (wt-test--sec 'done :notes (list (wt-test--note* "가" "나"))
+                            :suggest nil))
+         (s (writing-tutor-panel-render
+             "글.md" (list (cons 'cut sec)) (lambda (_) 3))))
+    (should-not (string-search "대안 없이 받았습니다" s))))
+
+(ert-deftest writing-tutor-panel-toggle-suggest/설정을-뒤집고-알린다 ()
+  (let ((writing-tutor-suggest nil))
+    (should (writing-tutor-toggle-suggest))
+    (should writing-tutor-suggest)
+    (should-not (writing-tutor-toggle-suggest))
+    (should-not writing-tutor-suggest)))
+
+(ert-deftest writing-tutor-panel-mode-map/s-가-대안을-토글한다 ()
+  (should (eq (lookup-key writing-tutor-panel-mode-map (kbd "s"))
+              #'writing-tutor-toggle-suggest)))
+
 (provide 'writing-tutor-panel-test)
 ;;; writing-tutor-panel-test.el ends here

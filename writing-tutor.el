@@ -136,6 +136,7 @@ ARG 를 주면 모드를 물어 바로 부른다."
     (define-key prefix (kbd "b") #'writing-tutor-buffer)
     (define-key prefix (kbd "f") #'writing-tutor-file)
     (define-key prefix (kbd "w") #'writing-tutor-panel)
+    (define-key prefix (kbd "s") #'writing-tutor-toggle-suggest)
     (define-key map (kbd "C-c w") prefix)
     map)
   "`writing-tutor-mode' 의 키맵.")

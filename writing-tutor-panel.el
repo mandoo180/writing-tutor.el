@@ -51,8 +51,12 @@
 ;;;; 렌더
 
 (defconst writing-tutor-panel--keys
-  "c 버리기 · P 지적 · a 질문 · A 전부 · g 다시 · RET 이동 · n/p 항목 · q 닫기"
+  "c 버리기 · P 지적 · a 질문 · A 전부 · g 다시 · s 대안 · RET 이동 · n/p 항목 · q 닫기"
   "패널 머리에 늘 보이는 키 안내.")
+
+(defun writing-tutor-panel--suggest-label ()
+  "대안 설정을 한 마디로."
+  (if writing-tutor-suggest "대안 켬" "대안 끔"))
 
 (defun writing-tutor-panel--fill (text prefix)
   "TEXT 의 각 줄 앞에 PREFIX 를 붙인다."
@@ -70,8 +74,15 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
          (why (writing-tutor-panel--fill (writing-tutor-note-why note) "        "))
          (how (if-let* ((h (writing-tutor-note-how note)))
                   (concat "\n" (writing-tutor-panel--fill (concat "→ " h) "        "))
+                ""))
+         ;; 대안은 **맨 뒤에 덤으로** 온다.  순서를 뒤집으면 사람이 대안부터
+         ;; 읽고 그대로 쓴다 -- 그러면 글이 모델의 것이 된다.
+         (alt (if-let* ((r (writing-tutor-note-rewrite note)))
+                  (concat "\n" (propertize
+                                (writing-tutor-panel--fill (concat "≫ " r) "        ")
+                                'face 'writing-tutor-rewrite))
                 "")))
-    (propertize (concat head "\n" why how "\n")
+    (propertize (concat head "\n" why how alt "\n")
                 'writing-tutor-item (list :mode mode :excerpt excerpt :index index))))
 
 (defun writing-tutor-panel--section (mode section index locate-fn)
@@ -103,7 +114,18 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
                      (format "  %d개는 원문에서 확인되지 않아 버렸습니다.\n"
                              (writing-tutor-section-dropped section))
                      'face 'writing-tutor-missing)
-                  ""))))
+                  "")
+                ;; 받은 뒤에 사람이 토글했으면 그렇다고 말한다 -- 안 그러면
+                ;; "왜 대안이 안 나오지" 하며 옛 결과를 들여다보게 된다.
+                (if (eq (writing-tutor-section-suggest section)
+                        (writing-tutor-prompt-effective-suggest mode))
+                    ""
+                  (propertize
+                   (format "  이 결과는 %s 받았습니다 -- %s 로 다시 부르세요.\n"
+                           (if (writing-tutor-section-suggest section)
+                               "대안까지" "대안 없이")
+                           (if (eq mode 'point) "P" "g"))
+                   'face 'writing-tutor-missing)))))
             (_ "\n"))))
     (cons (concat (propertize (format "■ %s" (writing-tutor-prompt-label mode))
                               'face 'writing-tutor-heading)
@@ -123,8 +145,10 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
         (push (car r) out)
         (setq index (cdr r))))
     (concat (propertize (concat title "\n") 'face 'bold)
-            (propertize (format "%s · %s\n\n"
-                                writing-tutor-model writing-tutor-panel--keys)
+            (propertize (format "%s · %s · %s\n\n"
+                                writing-tutor-model
+                                (writing-tutor-panel--suggest-label)
+                                writing-tutor-panel--keys)
                         'face 'writing-tutor-missing)
             (apply #'concat (nreverse out)))))
 
@@ -186,6 +210,7 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
     (define-key map (kbd "a") #'writing-tutor-panel-ask-question)
     (define-key map (kbd "A") #'writing-tutor-panel-ask-all)
     (define-key map (kbd "g") #'writing-tutor-panel-again)
+    (define-key map (kbd "s") #'writing-tutor-toggle-suggest)
     (define-key map (kbd "q") #'writing-tutor-panel-quit)
     map)
   "`writing-tutor-panel-mode' 의 키맵.")
@@ -349,6 +374,21 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
   (let ((target (writing-tutor-panel--current-target)))
     (dolist (mode writing-tutor-prompt-modes)
       (writing-tutor-panel-run target mode))))
+
+;;;###autoload
+(defun writing-tutor-toggle-suggest ()
+  "지적에 고쳐 쓴 문장(대안)까지 받을지 뒤집는다.  새 설정을 돌려준다.
+
+**저절로 다시 부르지 않는다** -- 값을 치르는 일이다.  이미 받아 둔 구획은
+어떤 설정으로 받았는지 화면이 말해 준다."
+  (interactive)
+  (setq writing-tutor-suggest (not writing-tutor-suggest))
+  (dolist (b (buffer-list))
+    (when (eq (buffer-local-value 'major-mode b) 'writing-tutor-panel-mode)
+      (writing-tutor-panel-refresh b)))
+  (message "%s -- 지적을 다시 부르면 반영됩니다 (P)"
+           (writing-tutor-panel--suggest-label))
+  writing-tutor-suggest)
 
 (defun writing-tutor-panel-again ()
   "이미 부른 적 있는 구획만 캐시를 무시하고 다시 부른다."

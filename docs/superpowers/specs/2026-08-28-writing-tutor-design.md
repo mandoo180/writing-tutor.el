@@ -21,8 +21,9 @@ Emacs에서 글을 쓰는 동안 Gemini에게 첨삭을 받는 패키지. 첨삭
 ### 하지 않는 것
 
 - 본문 수정 (대안 문장 적용, 버리기 구간 삭제 모두 없음)
-- 대안 문장(`rewrite`) 생성 — 참고 레포는 설정으로 열어 뒀으나 여기서는 넣지
-  않는다. "고쳐주지 않고 고치게 한다"(참고 설계 §9.4)가 이 패키지의 전부다.
+- 본문에 대안을 **넣어 주는** 기능. 대안(`rewrite`)을 보여주는 것은
+  `writing-tutor-suggest`로 열 수 있지만(§4.6), 그 문장을 본문에 갈아 끼우는
+  버튼은 없다. "고쳐주지 않고 고치게 한다"(참고 설계 §9.4)가 이 패키지의 전부다.
 - 대화형 채팅, 스트리밍, 여러 턴
 - 디스크 캐시 (프로세스 메모리에만 둔다)
 
@@ -68,7 +69,8 @@ Emacs에서 글을 쓰는 동안 Gemini에게 첨삭을 받는 패키지. 첨삭
 (cl-defstruct (writing-tutor-note (:copier nil))
   excerpt ; string. 원문에서 그대로 따온 구절
   why     ; string. 한 줄 이유(질문 모드에서는 질문 자체)
-  how)    ; string 또는 nil. point 모드에서만
+  how     ; string 또는 nil. point 모드에서만
+  rewrite); string 또는 nil. point + suggest 이고, 쓸 만할 때만
 ```
 
 **슬롯이 `quote`가 아닌 이유**(구현 중 발견): `cl-defstruct`의 생성자는 인라인
@@ -105,7 +107,8 @@ Emacs 28·29에서 모든 노트 생성이 `void-function q`로 죽는다. Emacs
   message  ; status = error 일 때의 사람이 읽을 문장
   notes    ; status = done 일 때의 노트 리스트
   dropped  ; 인용 검증에서 버린 개수
-  text)    ; 이 구획이 실제로 읽은 본문 (줄 번호를 이 기준으로 센다)
+  text     ; 이 구획이 실제로 읽은 본문 (줄 번호를 이 기준으로 센다)
+  suggest) ; 이 결과를 받을 때의 대안 설정
 ```
 
 `text`를 구획마다 따로 드는 이유: 모드를 따로 부를 수 있으므로, 버리기를 받고
@@ -146,7 +149,38 @@ Emacs 28·29에서 모든 노트 생성이 `void-function q`로 죽는다. Emacs
 
 user 프롬프트: `"<지시>\n\n---\n<본문>\n---"`
 
-### 4.3 JSON 스키마
+### 4.3 대안 문장 (`writing-tutor-suggest`, 기본 꺼짐)
+
+켜면 지적 모드가 `rewrite`(고쳐 쓴 문장)까지 낸다. 하드룰의 "대안 문장을 절대
+제시하지 않는다" 한 줄이 아래 넷으로 바뀐다.
+
+```
+- rewrite 는 인용(quote)한 **그 부분만** 고쳐 쓴 것이다. 그 자리에 그대로 갈아 끼울 수 있어야 한다.
+- rewrite 에 인용 앞뒤의 문장을 넣지 않는다. 글 전체나 문단을 다시 쓰지 않는다.
+- rewrite 는 인용과 길이가 비슷해야 한다. 인용보다 두 배 넘게 길면 안 된다.
+- 원문의 목소리를 바꾸지 않는 선에서 최소한으로만 고친다. 더 좋은 글로 다시 쓰지 않는다.
+```
+
+네 줄이 전부 실패에서 나왔다. 첫 판에는 "최소한으로만 고친다" 한 줄뿐이었고,
+모델은 `rewrite`에 **글 전체를 다시 써서** 넣었다 — 무엇을 고쳐 쓰라는 것인지
+범위를 한 번도 말하지 않았기 때문이다.
+
+**지적 모드에만 붙는다** (`writing-tutor-prompt-effective-suggest`). 지우는 데
+대안은 없고 질문은 질문이다. 이 구분이 필요한 이유는 캐시다: 시스템 프롬프트가
+설정에 따라 갈리는데, 세 모드가 전부 그 갈림을 타면 토글 한 번이 **세 모드의
+캐시를 다 버린다** — 대안이 나올 수도 없는 두 모드에서 20초짜리 호출을 두 번 더
+하게 된다.
+
+`writing-tutor-prompt-usable-rewrite-p`가 응답을 한 번 더 거른다. 빈 것, 인용과
+같은 것(공백 차이는 같은 것으로 본다), `인용 길이 × 2 + 20자`를 넘는 것.
+**항목은 버리지 않고 그 필드만 뗀다** — 지적과 방향이 이미 쓸모 있는데 덤이
+이상하다고 본체를 버릴 이유가 없다. 뗀 개수는 `dropped`에 세지 않고(그 숫자는
+"원문에서 확인되지 않아 버렸다"는 뜻이라 거짓이 된다) 로그에 남긴다.
+
+토글은 저절로 다시 부르지 않는다. 구획이 자기가 받을 때의 설정(`suggest`)을
+들고 있어서, 지금 설정과 다르면 패널이 한 줄로 알려 준다.
+
+### 4.4 JSON 스키마
 
 ```json
 {"type":"object",
@@ -159,10 +193,11 @@ user 프롬프트: `"<지시>\n\n---\n<본문>\n---"`
  "additionalProperties":false}
 ```
 
-`point` 모드만 `how`가 properties와 required에 추가된다. `additionalProperties:
+`point` 모드만 `how`가 properties와 required에 추가되고, `writing-tutor-suggest`가
+켜져 있으면 `rewrite`도 함께 붙는다. `additionalProperties:
 false`와 함께 두면 모델이 그 필드를 낼 자리 자체가 사라진다.
 
-### 4.4 `shape-notes`
+### 4.5 `shape-notes`
 
 모델이 준 항목을 이 모드가 **허용하는 모양으로만** 남긴다.
 
@@ -171,7 +206,7 @@ false`와 함께 두면 모델이 그 필드를 낼 자리 자체가 사라진�
   지적도 지적이다
 - 5개를 넘으면 자른다
 
-### 4.5 `prompt-hash`
+### 4.6 `prompt-hash`
 
 ```elisp
 (secure-hash 'sha256 (concat system-prompt mode-instruction schema-json))
@@ -598,9 +633,6 @@ GitHub Actions로 Emacs 28/29/30에서 돌린다.
 
 ## 14. 열어 둔 것
 
-- `rewrite`(대안 문장)는 스키마에 자리가 없다. 나중에 열려면 `point` 모드의
-  스키마와 system 프롬프트가 함께 바뀌고, `prompt-hash`가 그 변화를 자동으로
-  잡는다
 - 디스크 캐시 없음. 필요해지면 `writing-tutor--cache`를 파일로 직렬화하는 층만
   얹으면 된다 — 키 설계가 이미 그것을 견딘다
 - 영어 산문용 프롬프트는 없다. `writing-tutor-system-prompt-function`으로

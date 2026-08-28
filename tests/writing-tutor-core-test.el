@@ -272,5 +272,62 @@
       (should-not (string-search "진행 중"
                                  (or (writing-tutor-section-message second) ""))))))
 
+;;;; 대안 (rewrite)
+
+(ert-deftest writing-tutor-core-request/대안이-노트까지-흐른다 ()
+  (let ((writing-tutor-suggest t))
+    (wt-test--with-chat
+        (wt-test--ok (wt-test--reply
+                      '(((quote . "봄이 왔다") (why . "가") (how . "나")
+                         (rewrite . "봄이 왔습니다")))))
+      (let (got)
+        (writing-tutor-core-request (wt-test--target) 'point (lambda (s) (setq got s)))
+        (should (equal (writing-tutor-note-rewrite (car (writing-tutor-section-notes got)))
+                       "봄이 왔습니다"))
+        (should (eq (writing-tutor-section-suggest got) t))))))
+
+(ert-deftest writing-tutor-core-request/끄면-구획도-끔으로-기록된다 ()
+  (let ((writing-tutor-suggest nil))
+    (wt-test--with-chat
+        (wt-test--ok (wt-test--reply '(((quote . "봄이 왔다") (why . "가") (how . "나")))))
+      (let (got)
+        (writing-tutor-core-request (wt-test--target) 'point (lambda (s) (setq got s)))
+        (should (null (writing-tutor-section-suggest got)))))))
+
+(ert-deftest writing-tutor-core-request/버리기는-켜도-끔으로-기록된다 ()
+  ;; 버리기에는 대안이 나올 수도 없다 -- 화면이 "설정이 다르다"고 말하면 안 된다.
+  (let ((writing-tutor-suggest t))
+    (wt-test--with-chat
+        (wt-test--ok (wt-test--reply '(((quote . "봄이 왔다") (why . "가")))))
+      (let (got)
+        (writing-tutor-core-request (wt-test--target) 'cut (lambda (s) (setq got s)))
+        (should (null (writing-tutor-section-suggest got)))))))
+
+(ert-deftest writing-tutor-core-request/토글은-지적의-캐시만-버린다 ()
+  ;; 대안이 나올 수도 없는 두 모드에서 20초짜리 호출을 두 번 더 하게 두지 않는다.
+  (wt-test--with-chat
+      (wt-test--ok (wt-test--reply '(((quote . "봄이 왔다") (why . "가") (how . "나")))))
+    (let ((tg (wt-test--target)))
+      (writing-tutor-core-request tg 'point #'ignore)
+      (writing-tutor-core-request tg 'cut #'ignore)
+      (should (= wt-test--calls 2))
+      (let ((writing-tutor-suggest t))
+        (writing-tutor-core-request tg 'point #'ignore)   ; 캐시 미스
+        (writing-tutor-core-request tg 'cut #'ignore))    ; 캐시 적중
+      (should (= wt-test--calls 3)))))
+
+(ert-deftest writing-tutor-core-request/쓸-수-없는-대안은-항목을-살리고-필드만-뗀다 ()
+  (let ((writing-tutor-suggest t))
+    (wt-test--with-chat
+        (wt-test--ok (wt-test--reply
+                      `(((quote . "봄이 왔다") (why . "가") (how . "나")
+                         (rewrite . ,(make-string 300 ?다))))))
+      (let (got)
+        (writing-tutor-core-request (wt-test--target) 'point (lambda (s) (setq got s)))
+        (should (= (length (writing-tutor-section-notes got)) 1))
+        (should (null (writing-tutor-note-rewrite (car (writing-tutor-section-notes got)))))
+        ;; 덤 하나를 뗀 것이지 항목을 버린 게 아니다.
+        (should (= (writing-tutor-section-dropped got) 0))))))
+
 (provide 'writing-tutor-core-test)
 ;;; writing-tutor-core-test.el ends here

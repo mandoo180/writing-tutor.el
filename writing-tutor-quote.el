@@ -25,12 +25,14 @@
   "AI 지적 하나.
 EXCERPT 는 원문에서 그대로 따온 구절, WHY 는 한 줄 이유(질문 모드에서는 질문
 자체), HOW 는 무엇을 하면 되는지의 방향 -- 지적 모드에만 있고 그 밖에는 nil.
+REWRITE 는 고쳐 쓴 문장 -- 지적 모드에서 `writing-tutor-suggest' 를 켰을 때만
+있고, 그것도 쓸 만할 때만 있다.
 
 슬롯 이름이 `excerpt' 인 것은 `quote' 를 쓸 수 없기 때문이다.  `cl-defstruct'
 의 생성자는 인라인 함수라 슬롯 이름이 본문에 그대로 치환되는데, 본문에 있는
 `(quote writing-tutor-note)' 까지 함께 치환되어 `(q writing-tutor-note)' 가
 된다 -- Emacs 28·29 에서 모든 노트 생성이 `void-function q' 로 죽는다."
-  excerpt why how)
+  excerpt why how rewrite)
 
 (defun writing-tutor-quote-normalize (s)
   "S 를 비교용으로 정규화한다.  NFC + 연속 공백 축약 + 앞뒤 제거.

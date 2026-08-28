@@ -9,7 +9,7 @@
 (ert-deftest writing-tutor/명령이-전부-interactive-다 ()
   (dolist (cmd '(writing-tutor-region writing-tutor-paragraph writing-tutor-buffer
                  writing-tutor-file writing-tutor-panel writing-tutor-clear-cache
-                 writing-tutor-mode))
+                 writing-tutor-toggle-suggest writing-tutor-mode))
     (should (commandp cmd))))
 
 (ert-deftest writing-tutor-mode-map/C-c-w-프리픽스를-쓴다 ()
@@ -17,7 +17,9 @@
   (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w p")) #'writing-tutor-paragraph))
   (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w b")) #'writing-tutor-buffer))
   (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w f")) #'writing-tutor-file))
-  (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w w")) #'writing-tutor-panel)))
+  (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w w")) #'writing-tutor-panel))
+  (should (eq (lookup-key writing-tutor-mode-map (kbd "C-c w s"))
+              #'writing-tutor-toggle-suggest)))
 
 (ert-deftest writing-tutor-mode/켜면-post-command-hook-에-붙는다 ()
   (with-temp-buffer
