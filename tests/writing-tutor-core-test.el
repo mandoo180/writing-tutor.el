@@ -208,7 +208,7 @@
         ;; 검증이 먼저이므로 환각 둘이 빠지고 진짜 지적 하나가 살아남는다.
         ;; 절단이 먼저였다면 앞의 둘만 남아 검증이 그 둘을 버리고 빈 목록이 됐다.
         (should (= (length (writing-tutor-section-notes got)) 1))
-        (should (equal (writing-tutor-note-quote
+        (should (equal (writing-tutor-note-excerpt
                         (car (writing-tutor-section-notes got)))
                        "봄이 왔다"))
         (should (= (writing-tutor-section-dropped got) 2))))))

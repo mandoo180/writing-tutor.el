@@ -126,11 +126,13 @@
 가 검증을 마친 뒤에 한다."
   (let ((items nil) (n 0))
     (mapc (lambda (r)
-            (let ((quote (and (consp r) (writing-tutor-prompt--field r 'quote)))
+            ;; JSON 필드 이름은 `quote' 이지만 지역 변수로는 쓰지 않는다 --
+            ;; Lisp 특수형식과 같은 이름은 인라인 치환에서 사고를 낸다.
+            (let ((excerpt (and (consp r) (writing-tutor-prompt--field r 'quote)))
                   (why (and (consp r) (writing-tutor-prompt--field r 'why))))
-              (when (and quote why)
+              (when (and excerpt why)
                 (push (make-writing-tutor-note
-                       :quote quote :why why
+                       :excerpt excerpt :why why
                        :how (and (writing-tutor-prompt-has-direction-p mode)
                                  (writing-tutor-prompt--field r 'how)))
                       items)

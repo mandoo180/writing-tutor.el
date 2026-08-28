@@ -62,17 +62,17 @@
   "NOTE 한 개를 그린다.  INDEX 는 구획을 넘어 이어지는 전체 순번.
 MODE 와 인용은 텍스트 속성으로 심어 두어 이동이 그것만 읽으면 되게 한다.
 LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
-  (let* ((quote (writing-tutor-note-quote note))
-         (line (funcall locate-fn quote))
+  (let* ((excerpt (writing-tutor-note-excerpt note))
+         (line (funcall locate-fn excerpt))
          (label (if line (format "L%-4d" line) "찾을 수 없음"))
          (face (if line 'writing-tutor-quote-face 'writing-tutor-missing))
-         (head (concat "  " label " " (propertize (format "%S" quote) 'face face)))
+         (head (concat "  " label " " (propertize (format "%S" excerpt) 'face face)))
          (why (writing-tutor-panel--fill (writing-tutor-note-why note) "        "))
          (how (if-let* ((h (writing-tutor-note-how note)))
                   (concat "\n" (writing-tutor-panel--fill (concat "→ " h) "        "))
                 "")))
     (propertize (concat head "\n" why how "\n")
-                'writing-tutor-item (list :mode mode :quote quote :index index))))
+                'writing-tutor-item (list :mode mode :excerpt excerpt :index index))))
 
 (defun writing-tutor-panel--section (mode section index locate-fn)
   "MODE 의 SECTION 을 그린다.  INDEX 부터 순번을 매긴다.
@@ -212,18 +212,18 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
   (cons (min (writing-tutor-target-beg target) (point-max))
         (min (writing-tutor-target-end target) (point-max))))
 
-(defun writing-tutor-panel--locate (target quote)
-  "TARGET 범위 안에서 QUOTE 를 찾는다.  (START . END) 또는 nil."
+(defun writing-tutor-panel--locate (target excerpt)
+  "TARGET 범위 안에서 EXCERPT 를 찾는다.  (START . END) 또는 nil."
   (let ((buf (writing-tutor-target-buffer target)))
     (when (buffer-live-p buf)
       (with-current-buffer buf
         (let ((r (writing-tutor-panel--range target)))
-          (writing-tutor-quote-locate quote (car r) (cdr r)))))))
+          (writing-tutor-quote-locate excerpt (car r) (cdr r)))))))
 
 (defun writing-tutor-panel--locate-fn (target)
   "TARGET 범위 안에서 인용의 줄 번호를 알려 주는 함수."
-  (lambda (quote)
-    (when-let* ((loc (writing-tutor-panel--locate target quote)))
+  (lambda (excerpt)
+    (when-let* ((loc (writing-tutor-panel--locate target excerpt)))
       (with-current-buffer (writing-tutor-target-buffer target)
         (writing-tutor-quote-line (car loc))))))
 
@@ -363,7 +363,7 @@ CURRENT-INDEX 항목만 진하게.  패널 버퍼에서 부른다."
         (dolist (cell sections)
           (dolist (note (writing-tutor-section-notes (cdr cell)))
             (when-let* ((loc (writing-tutor-panel--locate
-                              target (writing-tutor-note-quote note))))
+                              target (writing-tutor-note-excerpt note))))
               (let ((o (writing-tutor-panel--overlay
                         (car loc) (cdr loc) (eql i current-index))))
                 (overlay-put o 'writing-tutor-index i)))
@@ -379,9 +379,9 @@ CURRENT-INDEX 항목만 진하게.  패널 버퍼에서 부른다."
     (unless item (user-error "항목 위가 아닙니다"))
     (unless target (user-error "대상이 없습니다"))
     (let ((buf (writing-tutor-target-buffer target))
-          (quote (plist-get item :quote)))
+          (excerpt (plist-get item :excerpt)))
       (unless (buffer-live-p buf) (user-error "본문 버퍼가 사라졌습니다"))
-      (let ((loc (writing-tutor-panel--locate target quote)))
+      (let ((loc (writing-tutor-panel--locate target excerpt)))
         (if (null loc)
             ;; 오류가 아니다 -- 사람이 그 사이에 그 부분을 고쳤다는 뜻이다.
             (message "본문에서 찾지 못했습니다 -- 이미 고치셨나요?")

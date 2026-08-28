@@ -81,14 +81,20 @@
     k))
 
 (defun writing-tutor-api-payload (messages schema)
-  "MESSAGES 와 SCHEMA 로 요청 본문 JSON 을 만든다."
-  (json-serialize
-   (list :model writing-tutor-model
-         :messages (vconcat messages)
-         :max_tokens writing-tutor-max-tokens
-         :response_format
-         (list :type "json_schema"
-               :json_schema (list :name "notes" :strict t :schema schema)))))
+  "MESSAGES 와 SCHEMA 로 요청 본문 JSON 을 만든다.  결과는 **unibyte** UTF-8 이다.
+
+여기서 눕히는 이유: `json-serialize' 가 어떤 문자열을 주는지는 Emacs 판마다
+다르다 (30 이상은 unibyte, 28·29 는 multibyte).  호출부에 맡기면 어느 판에서만
+`Multibyte text in HTTP request' 로 죽는 코드가 된다."
+  (encode-coding-string
+   (json-serialize
+    (list :model writing-tutor-model
+          :messages (vconcat messages)
+          :max_tokens writing-tutor-max-tokens
+          :response_format
+          (list :type "json_schema"
+                :json_schema (list :name "notes" :strict t :schema schema))))
+   'utf-8))
 
 (defun writing-tutor-api-interpret (status body)
   "STATUS 와 BODY 를 해석한다.  성공이면 plist, 아니면 signal."
@@ -159,10 +165,7 @@ CALLBACK 은 (RESULT ERR) 를 받는다 -- 둘 중 하나만 non-nil."
               (funcall callback result err))))
          (url-request-method "POST")
          (url-request-extra-headers (writing-tutor-api-headers (writing-tutor-api-key)))
-         ;; `json-serialize' 는 이미 unibyte UTF-8 을 준다.  한 번 더 눕혀 두는
-         ;; 것은 값이 싸고, 다른 직렬화로 갈아끼울 때 조용히 깨지지 않게 한다.
-         (url-request-data (encode-coding-string
-                            (writing-tutor-api-payload messages schema) 'utf-8)))
+         (url-request-data (writing-tutor-api-payload messages schema)))
     (setq buf
           (url-retrieve
            (writing-tutor-api--endpoint)

@@ -11,7 +11,7 @@
 
 (defun wt-test--note (quote &optional why)
   "QUOTE 와 WHY 로 노트 하나."
-  (make-writing-tutor-note :quote quote :why (or why "이유")))
+  (make-writing-tutor-note :excerpt quote :why (or why "이유")))
 
 (ert-deftest writing-tutor-quote-normalize/공백을-하나로-줄이고-앞뒤를-턴다 ()
   (should (equal (writing-tutor-quote-normalize "  가  나\n다\t라 ") "가 나 다 라")))
@@ -53,7 +53,7 @@
              (list (wt-test--note "겨울") (wt-test--note "봄"))
              "겨울 끝에 봄"))
          (kept (car r)))
-    (should (equal (mapcar #'writing-tutor-note-quote kept) '("겨울" "봄")))))
+    (should (equal (mapcar #'writing-tutor-note-excerpt kept) '("겨울" "봄")))))
 
 (ert-deftest writing-tutor-quote-regexp/빈-인용은-nil ()
   (should (null (writing-tutor-quote-regexp "   "))))
@@ -97,6 +97,18 @@
     (insert "한 줄\n두 줄\n세 줄")
     (should (= (writing-tutor-quote-line (point-min)) 1))
     (should (= (writing-tutor-quote-line (point-max)) 3))))
+
+(ert-deftest writing-tutor-note/슬롯-이름에-Lisp-특수형식을-쓰지-않는다 ()
+  ;; 슬롯을 `quote' 로 두면 `cl-defstruct' 의 인라인 생성자 본문에 있는
+  ;; (quote writing-tutor-note) 까지 치환되어 (q writing-tutor-note) 가 된다.
+  ;; Emacs 28·29 에서 모든 노트 생성이 void-function q 로 죽었다.
+  (let ((slots (mapcar #'car (cl-struct-slot-info 'writing-tutor-note))))
+    (dolist (special '(quote function lambda let if setq))
+      (should-not (memq special slots))))
+  ;; 생성자가 실제로 도는지도 본다 -- 위 검사는 이름만 보므로.
+  (let ((n (make-writing-tutor-note :excerpt "봄" :why "군말")))
+    (should (equal (writing-tutor-note-excerpt n) "봄"))
+    (should (null (writing-tutor-note-how n)))))
 
 (provide 'writing-tutor-quote-test)
 ;;; writing-tutor-quote-test.el ends here

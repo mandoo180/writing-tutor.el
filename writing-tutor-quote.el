@@ -23,9 +23,14 @@
 
 (cl-defstruct (writing-tutor-note (:copier nil))
   "AI 지적 하나.
-QUOTE 는 원문에서 그대로 따온 구절, WHY 는 한 줄 이유(질문 모드에서는 질문
-자체), HOW 는 무엇을 하면 되는지의 방향 -- 지적 모드에만 있고 그 밖에는 nil."
-  quote why how)
+EXCERPT 는 원문에서 그대로 따온 구절, WHY 는 한 줄 이유(질문 모드에서는 질문
+자체), HOW 는 무엇을 하면 되는지의 방향 -- 지적 모드에만 있고 그 밖에는 nil.
+
+슬롯 이름이 `excerpt' 인 것은 `quote' 를 쓸 수 없기 때문이다.  `cl-defstruct'
+의 생성자는 인라인 함수라 슬롯 이름이 본문에 그대로 치환되는데, 본문에 있는
+`(quote writing-tutor-note)' 까지 함께 치환되어 `(q writing-tutor-note)' 가
+된다 -- Emacs 28·29 에서 모든 노트 생성이 `void-function q' 로 죽는다."
+  excerpt why how)
 
 (defun writing-tutor-quote-normalize (s)
   "S 를 비교용으로 정규화한다.  NFC + 연속 공백 축약 + 앞뒤 제거.
@@ -42,7 +47,7 @@ QUOTE 는 원문에서 그대로 따온 구절, WHY 는 한 줄 이유(질문 �
         (seen (make-hash-table :test #'equal))
         (kept nil) (dropped 0))
     (dolist (n notes)
-      (let ((q (writing-tutor-quote-normalize (writing-tutor-note-quote n))))
+      (let ((q (writing-tutor-quote-normalize (writing-tutor-note-excerpt n))))
         (cond
          ;; 빈 인용을 반드시 먼저 거른다 -- 빈 문자열은 모든 문자열에 포함되므로,
          ;; 하나라도 통과하는 순간 이 검증 전체가 무력해진다.
@@ -53,22 +58,22 @@ QUOTE 는 원문에서 그대로 따온 구절, WHY 는 한 줄 이유(질문 �
          (t (puthash q t seen) (push n kept)))))
     (cons (nreverse kept) dropped)))
 
-(defun writing-tutor-quote-regexp (quote)
-  "QUOTE 를 버퍼에서 찾기 위한 정규식.  빈 인용이면 nil.
+(defun writing-tutor-quote-regexp (excerpt)
+  "EXCERPT 를 버퍼에서 찾기 위한 정규식.  빈 인용이면 nil.
 
 `writing-tutor-quote-verify' 와 **같은 관대함**을 가져야 한다: 낱말 사이의
 공백은 개행을 포함해 어떤 공백으로도 벌어질 수 있다."
-  (let ((words (split-string (ucs-normalize-NFC-string quote) "[[:space:]]+" t)))
+  (let ((words (split-string (ucs-normalize-NFC-string excerpt) "[[:space:]]+" t)))
     (when words
       (mapconcat #'regexp-quote words "[[:space:]]+"))))
 
-(defun writing-tutor-quote-locate (quote beg end)
-  "현재 버퍼의 BEG 와 END 사이에서 QUOTE 를 찾는다.
+(defun writing-tutor-quote-locate (excerpt beg end)
+  "현재 버퍼의 BEG 와 END 사이에서 EXCERPT 를 찾는다.
 찾으면 (START . END), 못 찾으면 nil.  point 는 건드리지 않는다.
 
 nil 은 실패가 아니라 정상적인 상태다: 사람이 그 사이에 그 부분을 고쳤다는
 뜻이고, 패널은 그 항목을 흐리게 표시한다."
-  (let ((re (writing-tutor-quote-regexp quote)))
+  (let ((re (writing-tutor-quote-regexp excerpt)))
     (when re
       (save-excursion
         (save-restriction

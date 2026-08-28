@@ -12,7 +12,7 @@
 
 (defun wt-test--note* (q w)
   "Q 인용과 W 이유로 노트 하나."
-  (make-writing-tutor-note :quote q :why w))
+  (make-writing-tutor-note :excerpt q :why w))
 
 (defun wt-test--item-props (s)
   "문자열 S 에 심긴 `writing-tutor-item' 속성들을 순서대로."
@@ -131,13 +131,13 @@
                                                 :notes (list (wt-test--note* "겨울" "다")))))
                  (lambda (_) 1)))))
     (should (= (length props) 2))
-    (should (equal (plist-get (nth 0 props) :quote) "봄"))
+    (should (equal (plist-get (nth 0 props) :excerpt) "봄"))
     (should (= (plist-get (nth 0 props) :index) 0))
     (should (equal (plist-get (nth 1 props) :mode) 'ask))
     (should (= (plist-get (nth 1 props) :index) 1))))
 
 (ert-deftest writing-tutor-panel-render/방향은-지적에서-나온다 ()
-  (let ((note (make-writing-tutor-note :quote "가" :why "나" :how "주어를 하나로")))
+  (let ((note (make-writing-tutor-note :excerpt "가" :why "나" :how "주어를 하나로")))
     (should (string-search "주어를 하나로"
                            (writing-tutor-panel-render
                             "글.md"

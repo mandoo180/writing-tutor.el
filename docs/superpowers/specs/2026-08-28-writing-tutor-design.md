@@ -66,10 +66,16 @@ Emacs에서 글을 쓰는 동안 Gemini에게 첨삭을 받는 패키지. 첨삭
 
 ```elisp
 (cl-defstruct (writing-tutor-note (:copier nil))
-  quote   ; string. 원문에서 그대로 따온 구절
+  excerpt ; string. 원문에서 그대로 따온 구절
   why     ; string. 한 줄 이유(질문 모드에서는 질문 자체)
   how)    ; string 또는 nil. point 모드에서만
 ```
+
+**슬롯이 `quote`가 아닌 이유**(구현 중 발견): `cl-defstruct`의 생성자는 인라인
+함수이고, 슬롯 이름이 본문에 그대로 치환된다. 슬롯을 `quote`로 두면 본문의
+`(quote writing-tutor-note)`까지 함께 치환되어 `(q writing-tutor-note)`가 되고,
+Emacs 28·29에서 모든 노트 생성이 `void-function q`로 죽는다. Emacs 30 이상에서는
+드러나지 않아 CI가 아니었으면 못 봤다. JSON 필드 이름은 `quote` 그대로다.
 
 ### 3.2 대상 (`wt-target`)
 
@@ -252,6 +258,17 @@ Authorization: Bearer <key>
 - `writing-tutor-model` = `"gemini-3.7-flash"` (움직이는 `-latest` 별칭을 쓰지 않는다)
 - `writing-tutor-max-tokens` = 1500
 - `writing-tutor-timeout` = 90 (초)
+
+**요청 본문은 unibyte UTF-8이어야 한다**(구현 중 발견). url.el은 헤더와 본문을
+`concat`한 뒤 `(= (string-bytes REQ) (length REQ))`를 검사하고 어긋나면
+`Multibyte text in HTTP request`로 죽는다(Bug#23750). 두 곳에서 걸린다.
+
+- `json-serialize`가 돌려주는 문자열은 Emacs 판마다 다르다(30 이상 unibyte,
+  28·29 multibyte). 그래서 `writing-tutor-api-payload`가 직접 눕힌다.
+- **API 키는 대개 multibyte다.** auth-source도 `~/.authinfo`를 버퍼로 읽어
+  돌려주고, 그 문자열은 내용이 순수 ASCII여도 multibyte 플래그를 달고 있다.
+  헤더 값 하나가 multibyte면 `concat` 결과가 통째로 multibyte가 되고 본문의 한글
+  바이트가 raw-byte 문자로 바뀐다. `writing-tutor-api-headers`가 눕힌다.
 
 **`max-tokens`가 1500인 이유**(참고 레포 실측): 정상 응답의 완성 토큰은 135~466.
 그런데 이 모델은 가끔 폭주해서 상한을 다 쓰고 잘린다(5회 중 1회). 상한을 높게
