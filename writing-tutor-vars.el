@@ -124,12 +124,14 @@ WRITING_TUTOR_API_KEY 순으로 찾는다."
 ;;;; 얼굴
 
 (defface writing-tutor-highlight
-  '((t :inherit lazy-highlight :extend nil))
-  "본문에서 인용된 구간.
+  '((t :inherit highlight :extend nil))
+  "본문에서 인용된 구간.  지금 고른 것은 `writing-tutor-highlight-current'.
 
-`lazy-highlight' 를 물려받는 것은 의미가 같기 때문이다: isearch 에서 그것은
-\"찾긴 했지만 지금 보고 있는 것은 아닌\" 자리다.  모든 테마가 이 얼굴을
-`isearch' 와 구별되게 칠한다 -- isearch 가 그 구별에 기대고 있어서다."
+`lazy-highlight' 가 의미로는 더 맞아 보이지만(isearch 에서 그것이 \"찾긴 했지만
+지금 것은 아닌\" 자리다) 실측이 반대였다: 한 테마에서 `lazy-highlight' 는
+paleturquoise4, `isearch' 는 #00C1C5 로 둘 다 청록이라 구별이 흐렸고,
+`highlight'(#444050, 어두운 회보라)가 훨씬 잘 갈렸다.  두 얼굴이 서로 잘
+구별되는 것이 어느 얼굴을 물려받느냐보다 중요하다."
   :group 'writing-tutor)
 
 (defface writing-tutor-highlight-current

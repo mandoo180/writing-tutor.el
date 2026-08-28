@@ -460,10 +460,11 @@ c 버리기 · p 지적 · a 질문 · A 전부 · g 다시 · TAB 접기 · RET
 하이라이트가 안 된다"로 보인다. 현재 항목은 `writing-tutor-panel--priority + 1`,
 나머지는 그 값이다.
 
-얼굴도 의미를 맞춘다: `writing-tutor-highlight`는 `lazy-highlight`,
-`writing-tutor-highlight-current`는 `isearch`를 물려받는다. isearch에서 그 둘이
-정확히 "찾긴 했지만 지금 것은 아닌 자리"와 "지금 보고 있는 자리"이고, 모든 테마가
-그 둘을 구별되게 칠한다 — isearch가 그 구별에 기대고 있어서다.
+얼굴은 `highlight`와 `isearch`를 물려받는다. `lazy-highlight`가 의미로는 더 맞아
+보이지만(isearch에서 그것이 "찾긴 했지만 지금 것은 아닌" 자리다) 실측이 반대였다:
+한 테마에서 `lazy-highlight`는 paleturquoise4, `isearch`는 #00C1C5로 둘 다 청록이라
+구별이 흐렸고, `highlight`(#444050)가 훨씬 잘 갈렸다. **두 얼굴이 서로 잘 구별되는
+것이 어느 얼굴을 물려받느냐보다 중요하다.**
 
 ### 9.5 overlay 수명
 
