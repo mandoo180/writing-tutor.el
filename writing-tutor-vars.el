@@ -81,10 +81,13 @@ WRITING_TUTOR_API_KEY 순으로 찾는다."
   :group 'writing-tutor)
 
 (defcustom writing-tutor-default-mode 'cut
-  "단위 명령이 처음 부르는 모드.
+  "모드를 물을 때 미리 골라 두는 것.
 
 기본이 버리기인 것은 그것이 가장 실행 가능한 조언이기 때문이다 -- 무엇을 지울지는
-바로 할 수 있지만, 무엇을 고칠지는 판단이 더 든다."
+바로 할 수 있지만, 무엇을 고칠지는 판단이 더 든다.
+
+이 값이 **저절로 불리지는 않는다.**  단위 명령은 패널을 열 뿐이고, 무엇을
+받을지는 사람이 패널 안에서 고른다."
   :type '(choice (const :tag "버리기" cut)
                  (const :tag "지적" point)
                  (const :tag "질문" ask))

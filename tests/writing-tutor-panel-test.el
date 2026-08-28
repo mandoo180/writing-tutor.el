@@ -397,5 +397,54 @@
     (make-overlay 1 12)
     (should (null (writing-tutor-panel-index-at 5)))))
 
+(ert-deftest writing-tutor-panel-set-target/대상이-바뀌면-옛-결과를-버린다 ()
+  ;; 남겨 두면 다른 문단의 지적이 지금 문단의 줄 번호를 달고 나타나고,
+  ;; 눌러도 새 범위 안에 없는 인용을 찾다가 흐려진다 -- 사람은 그것을
+  ;; "내가 이미 고쳤나?" 로 읽는다.
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "첫 줄" "가"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next))
+    (should (seq-some (lambda (o) (overlay-get o 'writing-tutor))
+                      (with-current-buffer source
+                        (overlays-in (point-min) (point-max)))))
+    (let ((other (make-writing-tutor-target
+                  :kind 'paragraph :text "다른 문단" :buffer source
+                  :beg (point-min) :end (point-max) :id "글.md:paragraph:1-5")))
+      (writing-tutor-panel-set-target panel other)
+      (with-current-buffer panel
+        (should (eq writing-tutor-panel--target other))
+        (should (cl-every (lambda (c) (eq (writing-tutor-section-status (cdr c)) 'idle))
+                          writing-tutor-panel--sections)))
+      ;; 강조도 함께 걷는다.
+      (should-not (seq-some (lambda (o) (overlay-get o 'writing-tutor))
+                            (with-current-buffer source
+                              (overlays-in (point-min) (point-max))))))))
+
+(ert-deftest writing-tutor-panel-set-target/같은-대상이면-결과를-지키다 ()
+  (wt-test--with-source
+    (let ((target (wt-test--whole-target source)))
+      (wt-test--seed panel target
+                     (list (cons 'cut (wt-test--sec 'done
+                                                    :notes (list (wt-test--note* "첫 줄" "가"))))))
+      (writing-tutor-panel-set-target panel (wt-test--whole-target source))
+      (with-current-buffer panel
+        (should (eq (writing-tutor-section-status
+                     (alist-get 'cut writing-tutor-panel--sections))
+                    'done))))))
+
+(ert-deftest writing-tutor-panel-open/부르지-않는다 ()
+  (wt-test--with-source
+    (let ((called nil)
+          (writing-tutor-core-chat-function (lambda (&rest _) (setq called t))))
+      (writing-tutor-panel-open (wt-test--whole-target source))
+      (should-not called)
+      (with-current-buffer panel
+        (should (cl-every (lambda (c) (eq (writing-tutor-section-status (cdr c)) 'idle))
+                          writing-tutor-panel--sections))))))
+
 (provide 'writing-tutor-panel-test)
 ;;; writing-tutor-panel-test.el ends here

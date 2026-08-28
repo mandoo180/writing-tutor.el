@@ -43,9 +43,10 @@
     (insert "짧다")
     (should-error (writing-tutor-buffer) :type 'user-error)))
 
-(ert-deftest writing-tutor-buffer/패널을-열고-기본-모드를-부른다 ()
+(ert-deftest writing-tutor-buffer/패널만-열고-부르지-않는다 ()
+  ;; 여는 즉시 부르면 "지금 뭘 받을지" 를 정할 자리가 없고, 창만 보려던
+  ;; 사람도 값을 치른다.
   (let* ((called nil)
-         (writing-tutor-default-mode 'cut)
          (writing-tutor-core-chat-function
           (lambda (_m _s cb)
             (setq called t)
@@ -61,21 +62,17 @@
           (writing-tutor-buffer)
           (setq panel (get-buffer "*writing-tutor: 글-테스트.md*"))
           (should (buffer-live-p panel))
-          (should called)
+          (should-not called)
           (should writing-tutor-mode)
           (with-current-buffer panel
-            (should (eq (writing-tutor-section-status
-                         (alist-get 'cut writing-tutor-panel--sections))
-                        'done))
-            ;; 나머지 두 모드는 부르지 않는다 -- 하나만 보고 싶은 사람이
-            ;; 세 번 값을 치를 이유가 없다.
-            (should (eq (writing-tutor-section-status
-                         (alist-get 'ask writing-tutor-panel--sections))
-                        'idle))))
+            (should writing-tutor-panel--target)
+            (should (cl-every (lambda (c)
+                                (eq (writing-tutor-section-status (cdr c)) 'idle))
+                              writing-tutor-panel--sections))))
       (when (buffer-live-p panel) (kill-buffer panel))
       (when (buffer-live-p source) (kill-buffer source)))))
 
-(ert-deftest writing-tutor-buffer/접두-인자를-주면-모드를-묻는다 ()
+(ert-deftest writing-tutor-buffer/접두-인자를-주면-모드를-물어-바로-부른다 ()
   (let* ((asked nil)
          (writing-tutor-core-chat-function
           (lambda (_m _s cb)
@@ -86,7 +83,7 @@
     (clrhash writing-tutor-core--inflight)
     (unwind-protect
         (cl-letf (((symbol-function 'completing-read)
-                   (lambda (&rest _) (setq asked t) "ask")))
+                   (lambda (&rest _) (setq asked t) "질문 -- 답해 볼 것")))
           (with-current-buffer source
             (text-mode)
             (insert (make-string 150 ?나))
@@ -96,7 +93,11 @@
             (with-current-buffer panel
               (should (eq (writing-tutor-section-status
                            (alist-get 'ask writing-tutor-panel--sections))
-                          'done)))))
+                          'done))
+              ;; 고르지 않은 모드는 그대로다.
+              (should (eq (writing-tutor-section-status
+                           (alist-get 'cut writing-tutor-panel--sections))
+                          'idle)))))
       (when (buffer-live-p panel) (kill-buffer panel))
       (when (buffer-live-p source) (kill-buffer source)))))
 

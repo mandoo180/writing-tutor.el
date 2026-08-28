@@ -71,17 +71,23 @@ machine generativelanguage.googleapis.com login apikey password <KEY>
 
 ## 명령
 
-| 키 | 명령 | 대상 |
+| 키 | 명령 | 무엇을 첨삭 창에 걸어 두는가 |
 |---|---|---|
 | `C-c w r` | `writing-tutor-region` | 고른 리전 |
 | `C-c w p` | `writing-tutor-paragraph` | 커서가 놓인 문단 |
 | `C-c w b` | `writing-tutor-buffer` | 버퍼 전체 (미저장 편집 포함) |
 | `C-c w f` | `writing-tutor-file` | 저장한 뒤 파일 전체 |
-| `C-c w w` | `writing-tutor-panel` | 첨삭 창 토글 (부르지는 않는다) |
+| `C-c w w` | `writing-tutor-panel` | 첨삭 창만 토글 |
 
-`C-u`를 앞에 붙이면 어느 모드를 부를지 고른다. 그냥 부르면
-`writing-tutor-default-mode`(버리기) 하나만 부른다 — 셋을 다 부르면 하나만 보고
-싶은 사람도 세 번 값을 치른다.
+**이 명령들은 창을 열 뿐, 부르지 않는다.** 무엇을 받을지는 창 안에서 `c`(버리기)
+`P`(지적) `a`(질문) `A`(전부)로 고른다. 여는 즉시 부르면 "지금 뭘 받을지"를 정할
+자리가 없고, 창만 보려던 사람도 값을 치른다. 세 모드는 서로 다른 조언이라 늘 같은
+것을 원할 이유가 없다.
+
+`C-u`를 앞에 붙이면 모드를 물어 바로 부른다 — 한 번에 끝내고 싶을 때.
+
+대상이 바뀌면(다른 문단으로 옮겨 다시 열면) 옛 결과는 버린다. 남겨 두면 다른
+문단의 지적이 지금 문단의 줄 번호를 달고 나타난다.
 
 리전·문단 첨삭에서 인용은 **그 범위 안에서만** 찾는다. 범위 밖의 같은 문구로
 잘못 점프하지 않는다.
@@ -110,7 +116,7 @@ machine generativelanguage.googleapis.com login apikey password <KEY>
 | `writing-tutor-min-chars` | `100` | 공백 제외. 짧은 글에 다섯을 뽑으라면 모델이 지어낸다 |
 | `writing-tutor-max-tokens` | `1500` | 이 모델은 가끔 폭주한다. 낮게 두어 빨리 실패시킨다 |
 | `writing-tutor-timeout` | `90` | 초 |
-| `writing-tutor-default-mode` | `cut` | |
+| `writing-tutor-default-mode` | `cut` | 모드를 물을 때 미리 골라 두는 것. 저절로 불리지는 않는다 |
 | `writing-tutor-side-window-ratio` | `1.3` | 가로/세로 비가 이 이상이면 오른쪽 |
 | `writing-tutor-side-window-width` | `0.36` | |
 | `writing-tutor-bottom-window-height` | `0.35` | |

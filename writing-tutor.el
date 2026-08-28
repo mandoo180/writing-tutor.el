@@ -61,43 +61,53 @@
                                         (writing-tutor-prompt-hint m))
                                 m))
                         writing-tutor-prompt-modes))
-         (answer (completing-read "모드: " table nil t)))
+         (default (car (rassq writing-tutor-default-mode table)))
+         (answer (completing-read (format "모드 (기본 %s): "
+                                          (writing-tutor-prompt-label
+                                           writing-tutor-default-mode))
+                                  table nil t nil nil default)))
     (or (cdr (assoc answer table)) (intern answer))))
 
-(defun writing-tutor--mode-arg (arg)
-  "접두 인자 ARG 가 있으면 모드를 묻고, 없으면 기본 모드."
-  (if arg (writing-tutor--read-mode) writing-tutor-default-mode))
+(defun writing-tutor--start (kind arg)
+  "KIND 대상을 잡아 패널을 연다.  ARG 가 있으면 모드를 물어 바로 부른다.
 
-(defun writing-tutor--start (kind mode)
-  "KIND 대상을 잡아 패널을 열고 MODE 를 부른다."
+**그냥 열 때는 부르지 않는다.**  무엇을 받을지는 패널 안에서 고른다 --
+여는 즉시 부르면 \"지금 뭘 받을지\" 를 정할 자리가 없고, 창만 보려던
+사람도 값을 치른다.  세 모드는 서로 다른 조언이라 늘 같은 것을 원할 이유가
+없다."
   (let ((target (writing-tutor-target-for kind)))
     (unless (bound-and-true-p writing-tutor-mode) (writing-tutor-mode 1))
     (writing-tutor-panel-open target)
-    (writing-tutor-panel-run target mode)))
+    (when arg
+      (writing-tutor-panel-run target (writing-tutor--read-mode)))))
 
 ;;;###autoload
 (defun writing-tutor-region (&optional arg)
-  "고른 리전을 첨삭한다.  ARG 를 주면 모드를 고른다."
+  "고른 리전으로 첨삭 창을 연다.  부르지는 않는다.
+ARG 를 주면 모드를 물어 바로 부른다."
   (interactive "P")
-  (writing-tutor--start 'region (writing-tutor--mode-arg arg)))
+  (writing-tutor--start 'region arg))
 
 ;;;###autoload
 (defun writing-tutor-paragraph (&optional arg)
-  "커서가 놓인 문단을 첨삭한다.  ARG 를 주면 모드를 고른다."
+  "커서가 놓인 문단으로 첨삭 창을 연다.  부르지는 않는다.
+ARG 를 주면 모드를 물어 바로 부른다."
   (interactive "P")
-  (writing-tutor--start 'paragraph (writing-tutor--mode-arg arg)))
+  (writing-tutor--start 'paragraph arg))
 
 ;;;###autoload
 (defun writing-tutor-buffer (&optional arg)
-  "버퍼 전체(미저장 편집 포함)를 첨삭한다.  ARG 를 주면 모드를 고른다."
+  "버퍼 전체(미저장 편집 포함)로 첨삭 창을 연다.  부르지는 않는다.
+ARG 를 주면 모드를 물어 바로 부른다."
   (interactive "P")
-  (writing-tutor--start 'buffer (writing-tutor--mode-arg arg)))
+  (writing-tutor--start 'buffer arg))
 
 ;;;###autoload
 (defun writing-tutor-file (&optional arg)
-  "버퍼를 저장한 뒤 파일 내용을 첨삭한다.  ARG 를 주면 모드를 고른다."
+  "버퍼를 저장한 뒤 파일 내용으로 첨삭 창을 연다.  부르지는 않는다.
+ARG 를 주면 모드를 물어 바로 부른다."
   (interactive "P")
-  (writing-tutor--start 'file (writing-tutor--mode-arg arg)))
+  (writing-tutor--start 'file arg))
 
 ;;;###autoload
 (defun writing-tutor-panel ()

@@ -252,10 +252,36 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
         (when keep (writing-tutor-panel--goto-index keep))
         (set-buffer-modified-p nil)))))
 
+(defun writing-tutor-panel--reset-sections ()
+  "구획을 전부 idle 로 되돌린다.  패널 버퍼에서 부른다."
+  (setq writing-tutor-panel--sections
+        (mapcar (lambda (m) (cons m (make-writing-tutor-section)))
+                writing-tutor-prompt-modes)))
+
+(defun writing-tutor-panel-set-target (panel target)
+  "PANEL 이 볼 대상을 TARGET 으로 바꾼다.
+
+대상이 달라지면 옛 결과를 버린다.  남겨 두면 다른 문단의 지적이 지금 문단의
+줄 번호를 달고 나타나고, 눌러도 새 범위 안에 없는 인용을 찾다가 흐려진다 --
+사람은 그것을 \"내가 이미 고쳤나?\" 로 읽는다."
+  (when (buffer-live-p panel)
+    (with-current-buffer panel
+      (let ((old writing-tutor-panel--target))
+        (unless (and old (equal (writing-tutor-target-id old)
+                                (writing-tutor-target-id target)))
+          (writing-tutor-panel-clear-overlays (writing-tutor-target-buffer target))
+          (when old
+            (writing-tutor-panel-clear-overlays (writing-tutor-target-buffer old)))
+          (writing-tutor-panel--reset-sections)))
+      (setq writing-tutor-panel--target target))))
+
 (defun writing-tutor-panel-open (target)
-  "TARGET 의 패널을 띄우고 돌려준다."
+  "TARGET 의 패널을 띄우고 돌려준다.  **부르지 않는다.**
+
+무엇을 받을지는 패널 안에서 고른다.  여는 즉시 부르면 \"지금 뭘 받을지\" 를
+정할 자리가 없고, 창만 보려던 사람도 값을 치른다."
   (let ((panel (writing-tutor-panel-buffer (writing-tutor-target-buffer target))))
-    (with-current-buffer panel (setq writing-tutor-panel--target target))
+    (writing-tutor-panel-set-target panel target)
     (writing-tutor-panel-refresh panel)
     (display-buffer panel (cons #'display-buffer-in-side-window
                                 (writing-tutor-panel-display-alist)))
@@ -273,7 +299,7 @@ LOCATE-FN 은 인용을 받아 줄 번호나 nil 을 돌려준다."
 (defun writing-tutor-panel-run (target mode &optional force)
   "TARGET 의 MODE 첨삭을 부르고 패널을 갱신한다.  FORCE 면 캐시를 건너뛴다."
   (let ((panel (writing-tutor-panel-buffer (writing-tutor-target-buffer target))))
-    (with-current-buffer panel (setq writing-tutor-panel--target target))
+    (writing-tutor-panel-set-target panel target)
     (writing-tutor-panel--set-section
      panel mode (make-writing-tutor-section :status 'loading))
     (writing-tutor-core-request
