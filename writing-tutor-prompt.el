@@ -115,24 +115,27 @@
 
 (defun writing-tutor-prompt-shape-notes (raw mode)
   "RAW 항목을 MODE 가 허용하는 모양의 노트로만 남긴다.
-노트 리스트와 버린 개수의 cons 를 돌려준다.  RAW 는 vector 나 list.
+노트 리스트와 모양이 깨져 버린 개수의 cons 를 돌려준다.  RAW 는 vector 나 list.
 
 프롬프트 지시만 믿지 않는다.  여기서 벗기지 않으면 모델의 변덕 한 번이
-버리기 항목에 방향(how)을 달아 버린다."
+버리기 항목에 방향(how)을 달아 버린다.
+
+**여기서 개수를 자르지 않는다.**  절단은 인용 검증 **뒤에** 와야 한다 --
+먼저 자르면 환각 다섯 개가 진짜 지적을 목록 밖으로 밀어내고, 검증은 남은
+다섯 개를 전부 버려 빈 목록을 낸다.  자르는 것은 `writing-tutor-core-request'
+가 검증을 마친 뒤에 한다."
   (let ((items nil) (n 0))
-    (catch 'full
-      (mapc (lambda (r)
-              (let ((quote (and (consp r) (writing-tutor-prompt--field r 'quote)))
-                    (why (and (consp r) (writing-tutor-prompt--field r 'why))))
-                (when (and quote why)
-                  (push (make-writing-tutor-note
-                         :quote quote :why why
-                         :how (and (writing-tutor-prompt-has-direction-p mode)
-                                   (writing-tutor-prompt--field r 'how)))
-                        items)
-                  (setq n (1+ n))
-                  (when (>= n writing-tutor-max-notes) (throw 'full nil)))))
-            raw))
+    (mapc (lambda (r)
+            (let ((quote (and (consp r) (writing-tutor-prompt--field r 'quote)))
+                  (why (and (consp r) (writing-tutor-prompt--field r 'why))))
+              (when (and quote why)
+                (push (make-writing-tutor-note
+                       :quote quote :why why
+                       :how (and (writing-tutor-prompt-has-direction-p mode)
+                                 (writing-tutor-prompt--field r 'how)))
+                      items)
+                (setq n (1+ n)))))
+          raw)
     (cons (nreverse items) (- (length raw) n))))
 
 (provide 'writing-tutor-prompt)

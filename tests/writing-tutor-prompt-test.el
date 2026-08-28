@@ -80,13 +80,14 @@
     (should (= (length (car r)) 1))
     (should (= (cdr r) 0))))
 
-(ert-deftest writing-tutor-prompt-shape-notes/최대-개수를-넘으면-자른다 ()
-  ;; 프롬프트 지시만 믿지 않는다.
+(ert-deftest writing-tutor-prompt-shape-notes/여기서는-자르지-않는다 ()
+  ;; 절단은 인용 검증 뒤에 온다.  먼저 자르면 환각이 진짜 지적을 밀어낸다.
   (let* ((writing-tutor-max-notes 2)
          (raw (vector '((quote . "1") (why . "a")) '((quote . "2") (why . "b"))
                       '((quote . "3") (why . "c"))))
          (r (writing-tutor-prompt-shape-notes raw 'cut)))
-    (should (= (length (car r)) 2))))
+    (should (= (length (car r)) 3))
+    (should (= (cdr r) 0))))
 
 (ert-deftest writing-tutor-prompt-shape-notes/리스트도-받는다 ()
   (let ((r (writing-tutor-prompt-shape-notes
