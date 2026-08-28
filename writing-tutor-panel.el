@@ -399,15 +399,33 @@ CURRENT-INDEX 항목만 진하게.  패널 버퍼에서 부른다."
   (mouse-set-point event)
   (writing-tutor-panel-goto))
 
+(defun writing-tutor-panel-index-at (pos)
+  "POS 를 덮는 인용 중 **가장 좁은** 것의 순번.  없으면 nil.
+
+인용은 겹친다 -- 버리기가 짚은 두 낱말이 지적이 짚은 문장 안에 들어 있는 식이고,
+세 모드를 다 부르면 흔한 일이다.  `overlays-at' 의 차례는 정해져 있지 않으므로
+첫 번째를 그냥 쓰면 커서를 같은 자리에 두어도 갈 때마다 다른 항목으로 간다.
+
+가장 좁은 것이 그 자리를 가장 정확히 가리키는 항목이다.  넓이가 같으면 목록에서
+앞선 것을 고른다 -- 무엇을 고르든 **늘 같은 것**을 골라야 한다."
+  (let ((best nil) (best-width nil))
+    (dolist (o (overlays-at pos))
+      (let ((i (overlay-get o 'writing-tutor-index)))
+        (when i
+          (let ((w (- (overlay-end o) (overlay-start o))))
+            (when (or (null best-width)
+                      (< w best-width)
+                      (and (= w best-width) (< i best)))
+              (setq best i best-width w))))))
+    best))
+
 (defun writing-tutor-panel-sync-from-source ()
   "본문의 커서가 인용 안에 있으면 패널의 그 항목으로 point 를 옮긴다.
 
 overlay 가 없으면 즉시 돌아간다 -- 평소 타자에는 비용이 없다."
   (let ((panel writing-tutor-panel--panel))
     (when (buffer-live-p panel)
-      (let ((idx (cl-loop for o in (overlays-at (point))
-                          for i = (overlay-get o 'writing-tutor-index)
-                          when i return i)))
+      (let ((idx (writing-tutor-panel-index-at (point))))
         (when idx
           (with-current-buffer panel
             (when (writing-tutor-panel--goto-index idx)

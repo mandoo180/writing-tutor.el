@@ -366,5 +366,36 @@
         (with-current-buffer panel (writing-tutor-panel-again)))
       (should (equal asked '(cut))))))
 
+(ert-deftest writing-tutor-panel-index-at/겹치면-가장-좁은-것을-고른다 ()
+  ;; 세 모드를 다 부르면 인용은 반드시 겹친다.  `overlays-at' 의 차례는 정해져
+  ;; 있지 않으므로 첫 번째를 쓰면 커서를 같은 자리에 두어도 갈 때마다 다른
+  ;; 항목으로 간다.
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다.")
+    (let ((wide (make-overlay 1 12))
+          (narrow (make-overlay 4 7)))
+      (overlay-put wide 'writing-tutor t)
+      (overlay-put wide 'writing-tutor-index 3)
+      (overlay-put narrow 'writing-tutor t)
+      (overlay-put narrow 'writing-tutor-index 9)
+      (should (= (writing-tutor-panel-index-at 5) 9))
+      ;; 좁은 것 밖에서는 넓은 것이 답이다.
+      (should (= (writing-tutor-panel-index-at 10) 3)))))
+
+(ert-deftest writing-tutor-panel-index-at/넓이가-같으면-앞선-항목 ()
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다.")
+    (dolist (i '(7 2 5))
+      (let ((o (make-overlay 3 8)))
+        (overlay-put o 'writing-tutor t)
+        (overlay-put o 'writing-tutor-index i)))
+    (should (= (writing-tutor-panel-index-at 5) 2))))
+
+(ert-deftest writing-tutor-panel-index-at/우리-것이-아닌-overlay-는-무시한다 ()
+  (with-temp-buffer
+    (insert "긴 겨울 끝에 봄이 왔다.")
+    (make-overlay 1 12)
+    (should (null (writing-tutor-panel-index-at 5)))))
+
 (provide 'writing-tutor-panel-test)
 ;;; writing-tutor-panel-test.el ends here
