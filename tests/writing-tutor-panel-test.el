@@ -156,5 +156,215 @@
     (should (string-search "아직 부르지 않았습니다" s))
     (should (string-search "지워도 글이 상하지 않는 곳" s))))
 
+;;;; 버퍼·overlay·이동
+
+(defmacro wt-test--with-source (&rest body)
+  "본문 버퍼 하나와 그에 딸린 패널을 만들고 BODY 를 돈다."
+  (declare (indent 0))
+  `(let* ((source (generate-new-buffer "글.md"))
+          (panel nil))
+     (unwind-protect
+         (with-current-buffer source
+           (insert "첫 줄이다.\n긴 겨울 끝에 봄이 왔다.\n마지막 줄.")
+           (setq panel (writing-tutor-panel-buffer source))
+           ,@body)
+       (when (buffer-live-p panel) (kill-buffer panel))
+       (when (buffer-live-p source) (kill-buffer source)))))
+
+(defun wt-test--whole-target (source)
+  "SOURCE 전체를 가리키는 대상."
+  (with-current-buffer source
+    (make-writing-tutor-target
+     :kind 'buffer :text (buffer-string) :buffer source
+     :beg (point-min) :end (point-max) :id "글.md:buffer:whole")))
+
+(defun wt-test--seed (panel target sections)
+  "PANEL 에 TARGET 과 SECTIONS 를 심고 다시 그린다."
+  (with-current-buffer panel
+    (setq writing-tutor-panel--target target)
+    (setq writing-tutor-panel--sections sections))
+  (writing-tutor-panel-refresh panel))
+
+(ert-deftest writing-tutor-panel-buffer/원본마다-하나를-만들고-재사용한다 ()
+  (wt-test--with-source
+    (should (buffer-live-p panel))
+    (should (string-search "글.md" (buffer-name panel)))
+    (should (eq panel (writing-tutor-panel-buffer source)))))
+
+(ert-deftest writing-tutor-panel-buffer/양쪽이-서로를-안다 ()
+  (wt-test--with-source
+    (with-current-buffer panel
+      (should (eq writing-tutor-panel--source source)))
+    (with-current-buffer source
+      (should (eq writing-tutor-panel--panel panel)))))
+
+(ert-deftest writing-tutor-panel-buffer/세-구획을-순서대로-갖고-시작한다 ()
+  (wt-test--with-source
+    (with-current-buffer panel
+      (should (equal (mapcar #'car writing-tutor-panel--sections)
+                     writing-tutor-prompt-modes))
+      (should (cl-every (lambda (c) (eq (writing-tutor-section-status (cdr c)) 'idle))
+                        writing-tutor-panel--sections)))))
+
+(ert-deftest writing-tutor-panel-mode/읽기-전용이다 ()
+  (wt-test--with-source
+    (with-current-buffer panel
+      (should (eq major-mode 'writing-tutor-panel-mode))
+      (should buffer-read-only))))
+
+(ert-deftest writing-tutor-panel-refresh/줄-번호를-본문에서-읽는다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "봄이 왔다" "군말"))))))
+    (with-current-buffer panel
+      (should (string-search "L2" (buffer-string))))))
+
+(ert-deftest writing-tutor-panel-goto/본문의-그-자리로-간다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "봄이 왔다" "군말"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next))
+    (with-current-buffer source
+      (should (equal (buffer-substring-no-properties (point) (+ (point) 5)) "봄이 왔다"))
+      (should (cl-some (lambda (o) (overlay-get o 'writing-tutor))
+                       (overlays-at (point)))))))
+
+(ert-deftest writing-tutor-panel-goto/본문을-고치지-않는다 ()
+  ;; 이 패키지의 근본 규칙이다.
+  (wt-test--with-source
+    (let ((before (with-current-buffer source (buffer-string))))
+      (wt-test--seed panel (wt-test--whole-target source)
+                     (list (cons 'cut (wt-test--sec 'done
+                                                    :notes (list (wt-test--note* "봄이 왔다" "군말"))))))
+      (with-current-buffer panel
+        (goto-char (point-min))
+        (writing-tutor-panel-next))
+      (should (equal (with-current-buffer source (buffer-string)) before)))))
+
+(ert-deftest writing-tutor-panel-goto/못-찾으면-알려주고-넘어간다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "없는 인용" "군말"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next)
+      ;; 오류가 아니라 메시지다 -- 사람이 이미 고쳤다는 뜻이므로.
+      (should (string-search "찾을 수 없음" (buffer-string))))))
+
+(ert-deftest writing-tutor-panel-next/구획을-넘어-순회한다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "첫 줄" "가"))))
+                         (cons 'ask (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "마지막 줄" "나"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next)
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 0))
+      (writing-tutor-panel-next)
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 1))
+      (writing-tutor-panel-previous)
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 0)))))
+
+(ert-deftest writing-tutor-panel-next/끝에서-더-가지-않는다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "첫 줄" "가"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next)
+      (writing-tutor-panel-next)
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 0))
+      (writing-tutor-panel-previous)
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 0)))))
+
+(ert-deftest writing-tutor-panel-clear-overlays/우리-것만-지운다 ()
+  (wt-test--with-source
+    (with-current-buffer source
+      (let ((mine (make-overlay 1 3)) (theirs (make-overlay 4 6)))
+        (overlay-put mine 'writing-tutor t)
+        (writing-tutor-panel-clear-overlays source)
+        (should-not (overlay-buffer mine))
+        (should (overlay-buffer theirs))))))
+
+(ert-deftest writing-tutor-panel-sync-from-source/커서가-인용에-들어오면-그-항목으로 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "첫 줄" "가")
+                                                               (wt-test--note* "마지막 줄" "나"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next))
+    (with-current-buffer source
+      ;; "마지막 줄" 안쪽으로 커서를 옮긴다.
+      (goto-char (point-max))
+      (backward-char 2)
+      (writing-tutor-panel-sync-from-source))
+    (with-current-buffer panel
+      (should (= (plist-get (get-text-property (point) 'writing-tutor-item) :index) 1)))))
+
+(ert-deftest writing-tutor-panel-sync-from-source/인용-밖에서는-아무-일도-없다 ()
+  (wt-test--with-source
+    (wt-test--seed panel (wt-test--whole-target source)
+                   (list (cons 'cut (wt-test--sec 'done
+                                                  :notes (list (wt-test--note* "첫 줄" "가")
+                                                               (wt-test--note* "마지막 줄" "나"))))))
+    (with-current-buffer panel
+      (goto-char (point-min))
+      (writing-tutor-panel-next))
+    (let ((before (with-current-buffer panel (point))))
+      (with-current-buffer source
+        (goto-char 8)
+        (writing-tutor-panel-sync-from-source))
+      (with-current-buffer panel (should (= (point) before))))))
+
+(ert-deftest writing-tutor-panel-run/구획을-loading-으로-바꾸고-결과로-채운다 ()
+  (wt-test--with-source
+    (let* ((target (wt-test--whole-target source))
+           (seen nil)
+           (writing-tutor-core-chat-function
+            (lambda (_m _s cb)
+              (with-current-buffer panel
+                (push (writing-tutor-section-status
+                       (alist-get 'cut writing-tutor-panel--sections))
+                      seen))
+              (funcall cb (list :text (json-serialize
+                                       (list :items (vector '((quote . "봄이 왔다")
+                                                              (why . "군말")))))
+                                :model "m")
+                       nil))))
+      (writing-tutor-core-clear-cache)
+      (clrhash writing-tutor-core--inflight)
+      (writing-tutor-panel-run target 'cut)
+      (should (equal seen '(loading)))
+      (with-current-buffer panel
+        (should (eq (writing-tutor-section-status
+                     (alist-get 'cut writing-tutor-panel--sections))
+                    'done))
+        (should (string-search "군말" (buffer-string)))))))
+
+(ert-deftest writing-tutor-panel-again/안-부른-구획은-건드리지-않는다 ()
+  (wt-test--with-source
+    (let* ((target (wt-test--whole-target source))
+           (asked nil)
+           (writing-tutor-core-chat-function
+            (lambda (_m _s cb)
+              (funcall cb (list :text (json-serialize (list :items [])) :model "m") nil))))
+      (writing-tutor-core-clear-cache)
+      (clrhash writing-tutor-core--inflight)
+      (writing-tutor-panel-run target 'cut)
+      (cl-letf (((symbol-function 'writing-tutor-panel-run)
+                 (lambda (_t mode &optional _f) (push mode asked))))
+        (with-current-buffer panel (writing-tutor-panel-again)))
+      (should (equal asked '(cut))))))
+
 (provide 'writing-tutor-panel-test)
 ;;; writing-tutor-panel-test.el ends here
