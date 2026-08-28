@@ -1,0 +1,6 @@
+*.elc
+*~
+\#*\#
+.\#*
+/writing-tutor-autoloads.el
+/writing-tutor-pkg.el
